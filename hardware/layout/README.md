@@ -5,7 +5,7 @@ and 3D-printed parts. Blender units are metres; all dimensions are written in
 millimetres and converted with `MM = 0.001`.
 
 - `fdd_model.py` — `build_fdd(name, origin=(0, 0, 0), open_top=True, track=40,
-  bezel="beige", collection=None)` creates one 3.5" drive as an Empty with
+  bezel="beige", collection=None, holder=True)` creates one 3.5" drive as an Empty with
   child objects and returns the Empty. Origin is the left-front-bottom corner
   of the body; X = width, Y = depth (bezel face at Y = 0), Z = height.
   `track` (0..79) positions the head carriage, `bezel` is `"beige"` or
@@ -21,6 +21,13 @@ millimetres and converted with `MM = 0.001`.
     and a track-0 flag; disk holder, eject slider and spring; write-protect,
     density and track-0 sensors; 2x17 pin header, drive-select jumper and
     4-pin mini power connector at the rear.
+  - With the cover off (`open_top=True`) the drive shows the disk holder: a
+    stamped sheet with a sloped recess, a window over the heads, holes, slots, a
+    spring and bent-up edges, plus the black head load arm, a copper flex cable
+    from the carriage (rebuilt per drive, because it follows the track), rear
+    capacitors and the white flex connector. These follow top photos of the
+    orchestra's open drives (`[PHOTO]`, about +-3 mm, simplified). `holder=False`
+    leaves the holder out to show the mechanism under it.
   - Meshes, including the boolean cut-outs, are built once per module load
     and shared by all drives, so eight drives build quickly.
 - `vcr_cover.py` — `build_vcr_cover(name, origin)`: the Samsung VCR top cover

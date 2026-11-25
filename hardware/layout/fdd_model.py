@@ -1,7 +1,7 @@
 """Procedural 3.5" floppy disk drive for Blender.
 
     build_fdd(name, origin=(0, 0, 0), open_top=True, track=40, bezel="beige",
-              collection=None) -> parent Empty
+              collection=None, holder=True) -> parent Empty
 
 origin is the min corner (left-front-bottom) of the body in millimetres. Axes:
 X = width (left -> right seen from the front), Y = depth (bezel face at Y = 0),
@@ -14,8 +14,13 @@ Reference: the bezel follows a photo of one of the orchestra's beige PC drives
 with a ribbed lens lower left, eject button lower right. The rest is a Teac
 FD-235HF-class drive: steel chassis; main PCB on the underside; flat spindle motor; can-stack stepper with
 lead screw at the rear; 2x17 pin header, drive-select jumpers and a 4-pin mini
-power connector at the rear. No drawing or physical drive was used. Tags:
-  [PHOTO]    read from a front photo of an orchestra drive (+-0.5 mm, see Bezel)
+power connector at the rear. The disk holder seen with the cover off (stamped
+sheet with a sloped recess, a head window, holes and a spring), the black head
+load arm, the copper flex cable and the rear capacitors follow top photos of
+the orchestra's open drives (2026-11-25); shapes are simplified and positions
+are read from photos without a scale. No drawing was used. Tags:
+  [PHOTO]    read from photos of the orchestra drives (bezel: front photo, +-0.5 mm;
+             disk holder, load arm, flex, rear parts: top photos, roughly +-3 mm)
   [STD]      published dimension (3.5" form factor, 3.5" disk, track pitch)
   [SFF-8301] 3.5" HDD mounting pattern recalled from memory; FDDs fit the same
              bays, but these positions were not checked on a floppy drive
@@ -108,6 +113,18 @@ SCREW_X, SCREW_D, SCREW_Y = 70.0, 3.0, (80.0, 112.0)    # [ASSUMED]
 ROD_X, ROD_D, ROD_Y = 33.0, 2.5, (76.0, 120.0)          # [ASSUMED]
 STEPPER_D, STEPPER_Y = 15.0, (112.0, 124.0)             # [ASSUMED] can-stack motor
 HOLDER_Z = (17.0, 17.6)   # [ASSUMED] disk holder sheet above the slot
+HOLDER_XY = (3.0, BEZEL_T + 1.0, WIDTH - 3.0, 112.0)   # [PHOTO] sheet from behind the bezel to the carriage
+# recess pressed into the holder: rounded outline with chamfered rear corners [PHOTO]
+RECESS_XY = (22.0, 48.0, 80.0, 108.0)
+RECESS_R, RECESS_CHAMFER, RECESS_DEPTH, RECESS_SLOPE = 7.0, 10.0, 1.2, 1.6
+HEAD_WINDOW = (44.5, 72.0, 57.0, 105.0)               # [PHOTO] window over the head carriage
+HOLDER_HOLES = ((14.0, 40.0), (87.0, 40.0), (14.0, 96.0), (91.0, 100.0))   # [PHOTO] d 3 mm
+HOLDER_SLOTS = ((WIDTH / 2, 24.0, 2.6, 7.0), (33.0, 100.0, 2.6, 6.0), (70.0, 100.0, 2.6, 6.0))  # x, y, w, l
+HOLDER_SPRING = (86.0, 84.0)                           # [PHOTO] coil of the holder spring, right side
+FLANGE_H = 3.0                                         # [PHOTO] side edges bent up
+LOAD_ARM = (45.0, 56.6, 13.5, 15.4)                    # [PHOTO] black arm over the upper head: x0, x1, z0, z1
+REAR_CAPS = ((9.0, 127.0, 5.0, 7.0), (91.0, 126.0, 5.0, 6.0))   # [PHOTO] x, y, d, h on the floor
+FLEX_CONN = (66.0, 121.0, 76.0, 126.0)                 # [PHOTO] white flex connector at the rear
 
 # ---- Rear connectors --------------------------------------------------------------
 PIN_PITCH = 2.54          # [STD] 34-pin header
@@ -127,6 +144,7 @@ COLORS = {
     "led": (0.10, 0.75, 0.15, 1), "lens": (0.45, 0.47, 0.45, 1), "rotor": (0.14, 0.14, 0.15, 1),
     "brass": (0.72, 0.55, 0.25, 1), "label": (0.92, 0.92, 0.90, 1),
     "ferrite": (0.22, 0.18, 0.15, 1),
+    "copper": (0.72, 0.42, 0.18, 1), "cap": (0.15, 0.3, 0.6, 1),
 }
 
 
@@ -315,11 +333,8 @@ def _mech_steel(bm):
         _box(bm, ROD_X - 2, y, f1, ROD_X + 2, y + 4, RAIL_Z + 1.5)
     _box(bm, SCREW_X - 2, SCREW_Y[0] - 3, f1, SCREW_X + 2, SCREW_Y[0], RAIL_Z + 2)
     _box(bm, SCREW_X - 8.5, STEPPER_Y[0] - 0.8, f1, SCREW_X + 8.5, STEPPER_Y[0], RAIL_Z + 8)
-    # disk holder: two rails, front bar, four posts down to the floor
+    # disk holder posts down to the floor (the sheet itself is the "holder" part)
     z0, z1 = HOLDER_Z
-    for xa, xb in ((2.0, 9.0), (WIDTH - 9.0, WIDTH - 2.0)):
-        _box(bm, xa, BEZEL_T + 2, z0, xb, 104, z1)
-    _box(bm, 2.0, BEZEL_T + 2, z0, WIDTH - 2.0, BEZEL_T + 6, z1)
     for xa in (2.0, WIDTH - 2.8):
         for y in (20, 90):
             _box(bm, xa, y, f1, xa + 0.8, y + 6, z0)
@@ -351,6 +366,89 @@ def _sensors(bm):
         _box(bm, xa, 111, f1, xa + 2, 115, 12)
 
 
+# ---- disk holder (cover off) ------------------------------------------------------
+def _recess_loop(inset=0.0, seg=6):
+    """Recess outline in plan (x, y), counter-clockwise; rear corners chamfered."""
+    x0, y0, x1, y1 = RECESS_XY
+    x0, y0, x1, y1 = x0 + inset, y0 + inset, x1 - inset, y1 - inset
+    r, c = max(RECESS_R - inset, 0.5), RECESS_CHAMFER - inset * 0.4
+    pts = []
+    for cx, cy, a0 in ((x0 + r, y0 + r, 180), (x1 - r, y0 + r, 270)):   # rounded front corners
+        pts += [(cx + r * math.cos(math.radians(a0 + 90 * i / seg)),
+                 cy + r * math.sin(math.radians(a0 + 90 * i / seg))) for i in range(seg + 1)]
+    pts += [(x1, y1 - c), (x1 - c, y1), (x0 + c, y1), (x0, y1 - c)]       # chamfered rear corners
+    return pts
+
+
+def _holder(bm):
+    x0, y0, x1, y1 = HOLDER_XY
+    z0, z1 = HOLDER_Z
+    _box(bm, x0, y0, z0, x1, y1, z1)
+    for xa in (x0, x1 - STEEL_T):                                       # bent-up side edges
+        _box(bm, xa, y0 + 3, z1, xa + STEEL_T, y1 - 3, z1 + FLANGE_H)
+
+
+def _holder_cut(bm):
+    z0, z1 = HOLDER_Z
+    _loft(bm, [[(x, y, z0 - 0.3) for x, y in _recess_loop()], [(x, y, z1 + 0.3) for x, y in _recess_loop()]])
+    for x, y in HOLDER_HOLES:
+        _cyl(bm, x, y, (z0 + z1) / 2, 3.0, 2, seg=20)
+    for x, y, w, length in HOLDER_SLOTS:
+        _box(bm, x - w / 2, y - length / 2, z0 - 0.3, x + w / 2, y + length / 2, z1 + 0.3)
+
+
+def _holder_dish(bm):
+    """Sloped walls of the pressed recess (open sheet surface, no caps)."""
+    z1 = HOLDER_Z[1]
+    top = _recess_loop()
+    bot = _recess_loop(RECESS_SLOPE)
+    a = [bm.verts.new(_v(x, y, z1)) for x, y in top]
+    b = [bm.verts.new(_v(x, y, z1 - RECESS_DEPTH)) for x, y in bot]
+    n = len(a)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+
+
+def _holder_floor(bm):
+    z1 = HOLDER_Z[1] - RECESS_DEPTH
+    loop = _recess_loop(RECESS_SLOPE)
+    _loft(bm, [[(x, y, z1 - (HOLDER_Z[1] - HOLDER_Z[0])) for x, y in loop], [(x, y, z1) for x, y in loop]])
+
+
+def _holder_floor_cut(bm):
+    x0, y0, x1, y1 = HEAD_WINDOW
+    z = HOLDER_Z[1] - RECESS_DEPTH
+    _rbox_z(bm, x0, y0, x1, y1, 1.5, z - 1.5, z + 0.5)
+
+
+def _rbox_z(bm, x0, y0, x1, y1, r, z0, z1, seg=4):
+    loop = []
+    for cx, cy, a0 in ((x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180), (x1 - r, y0 + r, 270)):
+        loop += [(cx + r * math.cos(math.radians(a0 + 90 * i / seg)),
+                  cy + r * math.sin(math.radians(a0 + 90 * i / seg))) for i in range(seg + 1)]
+    _loft(bm, [[(x, y, z0) for x, y in loop], [(x, y, z1) for x, y in loop]])
+
+
+def _holder_spring(bm):
+    x, y = HOLDER_SPRING
+    z1 = HOLDER_Z[1]
+    _cyl(bm, x, y, z1 + 0.35, 6.0, 0.7, seg=28)
+    _cyl(bm, x, y, z1 + 0.75, 3.4, 0.1, seg=20)
+
+
+def _rear_parts(bm):
+    f1 = FLOOR_Z0 + STEEL_T
+    for x, y, d, h in REAR_CAPS:
+        _cyl(bm, x, y, f1 + h / 2, d, h, seg=24)
+
+
+def _flex_conn(bm):
+    x0, y0, x1, y1 = FLEX_CONN
+    f1 = FLOOR_Z0 + STEEL_T
+    _box(bm, x0, y0, f1, x1, y1, f1 + 4.5)
+
+
 # carriage parts are built around the head centre (y = 0) and placed per track
 def _carriage(bm):
     _box(bm, 30, 6, 8.5, 74, 16, 14.5)
@@ -360,6 +458,15 @@ def _carriage_steel(bm):
     _box(bm, 47, -2.5, 8.6, 54.6, 7, 9.8)       # lower head arm
     _box(bm, 46, -3, 12.9, 55.6, 14, 13.5)      # upper (load) arm
     _box(bm, 41, 16, 9, 42, 20, 12)             # track-0 flag
+
+
+def _load_arm(bm):
+    x0, x1, z0, z1 = LOAD_ARM
+    _box(bm, x0, -4.0, z0, x1, 15.0, z1)
+
+
+def _head_coil(bm):
+    _box(bm, 48.0, -1.5, LOAD_ARM[3], 53.6, 1.8, LOAD_ARM[3] + 0.5)
 
 
 def _heads(bm):
@@ -428,6 +535,14 @@ PARTS = {
     "stepper": (_stepper, None, "steel_dark", "static"),
     "sensors": (_sensors, None, "black", "static"),
     "carriage": (_carriage, None, "black", "carriage"),
+    "load_arm": (_load_arm, None, "black", "carriage"),
+    "head_coil": (_head_coil, None, "copper", "carriage"),
+    "holder": (_holder, _holder_cut, "steel", "holder"),
+    "holder_dish": (_holder_dish, None, "steel", "holder"),
+    "holder_floor": (_holder_floor, _holder_floor_cut, "steel", "holder"),
+    "holder_spring": (_holder_spring, None, "steel_dark", "holder"),
+    "rear_caps": (_rear_parts, None, "cap", "static"),
+    "flex_conn": (_flex_conn, None, "nylon", "static"),
     "head_arms": (_carriage_steel, None, "steel", "carriage"),
     "heads": (_heads, None, "ferrite", "carriage"),
     "rear_plastic": (_header_body, None, "black", "static"),
@@ -509,10 +624,35 @@ def _mesh(part):
     return me
 
 
-def build_fdd(name, origin=(0.0, 0.0, 0.0), open_top=True, track=40, bezel="beige", collection=None):
+def _flex(head_y, steps=16):
+    """Copper flex cable from the rear of the carriage to its connector (per drive: follows the track)."""
+    x0, x1 = 55.0, 62.0
+    fx0, fy0, fx1, fy1 = FLEX_CONN
+    f1 = FLOOR_Z0 + STEEL_T
+    p0 = Vector(((x0 + x1) / 2, head_y + 16.0, 14.0))
+    p3 = Vector(((fx0 + fx1) / 2, (fy0 + fy1) / 2, f1 + 4.5))
+    p1, p2 = p0 + Vector((0, 6, 1.5)), p3 + Vector((0, -6, 4))
+    bm = bmesh.new()
+    rows = []
+    for i in range(steps + 1):
+        s = i / steps
+        c = (1 - s) ** 3 * p0 + 3 * (1 - s) ** 2 * s * p1 + 3 * (1 - s) * s ** 2 * p2 + s ** 3 * p3
+        rows.append((bm.verts.new(_v(c.x - 3.5, c.y, c.z)), bm.verts.new(_v(c.x + 3.5, c.y, c.z))))
+    for (a0, a1), (b0, b1) in zip(rows, rows[1:]):
+        bm.faces.new((a0, a1, b1, b0))
+    me = bpy.data.meshes.new("fdd_flex")
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(None)
+    return me
+
+
+def build_fdd(name, origin=(0.0, 0.0, 0.0), open_top=True, track=40, bezel="beige", collection=None,
+              holder=True):
     """Create one drive and return its parent Empty (origin in mm, min corner).
 
-    track: 0..79 positions the head carriage; bezel: "black" or "beige".
+    track: 0..79 positions the head carriage; bezel: "black" or "beige";
+    holder=False leaves out the disk holder sheet (to show the mechanism under it).
     """
     coll = collection or bpy.context.scene.collection
     root = bpy.data.objects.new(name, None)
@@ -522,7 +662,7 @@ def build_fdd(name, origin=(0.0, 0.0, 0.0), open_top=True, track=40, bezel="beig
     coll.objects.link(root)
     head_y = SPINDLE_Y + TRACK0_R - track * TRACK_PITCH
     for part, (_, _, mat_key, group) in PARTS.items():
-        if group == "cover" and open_top:
+        if (group == "cover" and open_top) or (group == "holder" and not holder):
             continue
         obj = bpy.data.objects.new(f"{name}.{part}", _mesh(part))
         coll.objects.link(obj)
@@ -534,4 +674,9 @@ def build_fdd(name, origin=(0.0, 0.0, 0.0), open_top=True, track=40, bezel="beig
         slot = obj.material_slots[0]
         slot.link = "OBJECT"
         slot.material = _material(mat_key)
+    flex = bpy.data.objects.new(f"{name}.flex", _flex(head_y))     # follows the carriage, not shared
+    coll.objects.link(flex)
+    flex.parent = root
+    flex.material_slots[0].link = "OBJECT"
+    flex.material_slots[0].material = _material("copper")
     return root
