@@ -30,10 +30,20 @@ millimetres and converted with `MM = 0.001`.
   the front) with three deeper screw tabs and screw holes near the wall feet are read from
   photos (`[PHOTO]`). Four linear steppers sit at its corners. In the layout it
   stands centred on the shelf.
-- `linear_stepper.py` — `build_linear_stepper(name, origin, facing)`: a 15 mm
-  can-stack linear stepper (CHIHAI SM15xx class, M3 x 0.5 brass lead screw)
-  on a bent steel bracket, 61 mm from motor face to end flange, screwed flat
-  to the cover with two screws; no carriage. On the cover each bracket starts
+- `linear_stepper.py` — `build_linear_stepper(name, origin, facing, leads=False)`:
+  a 15 mm can-stack linear stepper (CHIHAI SM15xx class) on a bent steel
+  bracket, 61 mm from motor face to end flange, screwed flat to the cover with
+  two screws; no carriage. Details are read from close-up photos of one motor
+  (`[PHOTO]`): a 3 mm brass worm-like lead screw with a lead of about 2.5 mm
+  (modelled as a trapezoidal thread wound along the helix, so line renders show
+  it), an arch-shaped motor plate following the can, a recess, slot and hole in
+  the base, an end flange about 13 mm high with notches and the bushing showing
+  through, the stamped rear cap (crimped rim, three-fold pattern, rivets), side
+  tabs and the terminal board with four solder joints. `leads=True` adds short
+  lead stubs (red, yellow, black, black); the layout keeps them off, because
+  `harness.py`/`cables.py` draw the full leads. Cut-outs are applied one at a
+  time, because overlapping cutters in one mesh make the exact Boolean drop the
+  whole part. On the cover each bracket starts
   at a short edge and runs inward, the can overhangs the edge; screw axes
   25 mm from the rear edge (measured) and 20 mm from the front (photo).
 - `layout.py` — the stack: IKEA table 550x550x50, row 1 of four drives on the
