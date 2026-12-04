@@ -21,6 +21,8 @@
 
 # Read before changing
 
+- At session start, read `.claude/NOW.md` if it exists: it holds the current
+  state of unfinished work.
 - [README.md](README.md): setup and user workflow.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): ownership, state flow and API.
 - [docs/BLE-PROTOCOL.md](docs/BLE-PROTOCOL.md): FFF1/FFF2 contract and macOS read rule.

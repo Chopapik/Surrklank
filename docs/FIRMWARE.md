@@ -284,8 +284,11 @@ DRV8833 inputs keep the latched idle frame. The bring-up LEDs D1–D3 on every
 module (QH′ of U2–U4) blink at 0.5 Hz, each in the opposite phase of the
 previous register. The first LED that does not blink, or blinks in the wrong
 phase, marks where data stops. `BUS TEST OFF`, ATX OFF and maintenance end the
-test. It checks the serial data path only, not 595 outputs, pull-ups or the
-165 chains, and is an offline-tested design: no PCB module exists yet.
+test, so re-enable it after every ATX ON before measuring: a reading taken
+while it is off shows a static chain and looks like a fault. It checks the
+serial data path only, not 595 outputs, pull-ups or the 165 chains. On the
+first assembled FDD module the end of the chain (J11 pin 5) toggled at about
+1 s with a multimeter; the actuator module is not tested.
 
 The host tests exercise the real scheduling engine with simulated sensors,
 missed head movement, unequal return counts, parallel batches and stop/fault
