@@ -17,11 +17,22 @@ constexpr int ESP_OK=0, ESP_FAIL=-1, ESP_ERR_NO_MEM=0x101, ESP_ERR_INVALID_STATE
 #include <cstdint>
 using gpio_num_t = int;
 constexpr int GPIO_NUM_25=25, GPIO_NUM_26=26, GPIO_NUM_27=27;
-constexpr int GPIO_MODE_INPUT=1, GPIO_INTR_NEGEDGE=2;
+constexpr int GPIO_MODE_INPUT=1, GPIO_MODE_OUTPUT=3, GPIO_INTR_NEGEDGE=2, GPIO_PULLUP_DISABLE=0, GPIO_PULLUP_ENABLE=1;
 struct gpio_config_t { uint64_t pin_bit_mask; int mode; int pull_up_en; int pull_down_en; int intr_type; };
-inline int interruptType=0;
+inline int interruptType=0, pullUpEnabled=0, externalLevel=1, internalLevel=1, drivenLowPin=-1;
+inline bool linesShorted=false;
 inline void (*isrHandler)(void*)=nullptr;
-inline int gpio_config(const gpio_config_t* c) { interruptType=c->intr_type; return 0; }
+inline int gpio_config(const gpio_config_t* c) {
+    if (c->pin_bit_mask & ((1ULL<<25)|(1ULL<<26))) pullUpEnabled=c->pull_up_en;
+    if (c->intr_type) interruptType=c->intr_type;
+    return 0; }
+inline int gpio_set_level(int pin, int value) { drivenLowPin = value==0 ? pin : -1; return 0; }
+inline int gpio_get_level(int pin) {
+    if (pin==27) return 1;
+    if (linesShorted && (pin==25 || pin==26))
+        return (drivenLowPin==25 || drivenLowPin==26) ? 0 : 1;
+    if (pin==drivenLowPin) return 0;
+    return pullUpEnabled ? internalLevel : externalLevel; }
 inline int gpio_install_isr_service(int) { return 0; }
 inline int gpio_isr_handler_add(int pin, void (*handler)(void*), void*) { assert(pin==27); isrHandler=handler; return 0; }
 """,
@@ -44,10 +55,13 @@ inline bool answers=true;
 inline uint8_t gpioaLevel=0xff;
 inline std::deque<uint8_t> gpioaAfterDelay;
 inline unsigned transfers=0, olatbWrites=0;
+inline int busSpeed=0; inline bool busInternalPullup=false;
 inline int i2c_new_master_bus(const i2c_master_bus_config_t* c, i2c_master_bus_handle_t* h) {
-    assert(c->sda_io_num==25 && c->scl_io_num==26 && !c->flags.enable_internal_pullup); *h=1; return ESP_OK; }
+    assert(c->sda_io_num==25 && c->scl_io_num==26);
+    busInternalPullup=c->flags.enable_internal_pullup; *h=1; return ESP_OK; }
+inline int i2c_master_bus_reset(int) { return ESP_OK; }
 inline int i2c_master_bus_add_device(int, const i2c_device_config_t* d, i2c_master_dev_handle_t* h) {
-    assert(d->device_address==0x20 && d->scl_speed_hz==100000); *h=1; return ESP_OK; }
+    assert(d->device_address==0x20); busSpeed=d->scl_speed_hz; *h=1; return ESP_OK; }
 inline int i2c_master_transmit(int, const uint8_t* bytes, size_t size, int) {
     ++transfers; if(!answers) return ESP_FAIL; assert(size==2); registers[bytes[0]]=bytes[1];
     if(bytes[0]==0x15) ++olatbWrites; return ESP_OK; }
@@ -116,7 +130,7 @@ void receive(uint8_t button, uint32_t sequence) { events.push_back({button,seque
 uint8_t pressing(int button) { return static_cast<uint8_t>(~(1u << (button-1))); }
 void reset() { answers=true; gpioaLevel=0xff; gpioaAfterDelay.clear(); memset(registers,0,sizeof(registers));
     available=false; pressed=0; sequence=0; ticks=0; beat=0; written=-1; events.clear(); stopAll=0; panelReady=false;
-    stops=0; notices=0; }
+    stops=0; notices=0; externalLevel=1; internalLevel=1; pullUpEnabled=0; linesShorted=false; drivenLowPin=-1; }
 int main() {
     panel::set_listener(receive);
     // Absent at startup: no task, no interrupt, ATX ON stays refused.
@@ -125,6 +139,7 @@ int main() {
     // Present: MCP23017 configured, task on core 0, INT on GPIO27 falling edge.
     reset();
     assert(panel::init()==ESP_OK && panel::present() && panelReady);
+    assert(busSpeed==100000 && !busInternalPullup && !strcmp(panel::bus(),"ext"));
     assert(registers[0x0a]==0x44 && registers[0x00]==0x7f && registers[0x0c]==0x7f && registers[0x04]==0x7f);
     assert(registers[0x01]==0xfc && registers[0x0d]==0xfc && registers[0x15]==0);
     assert(taskCore==0 && interruptType==2 && isrHandler);
@@ -182,6 +197,22 @@ int main() {
     assert(!panel::present() && panelReady);
     const unsigned after=transfers; service(true); service(false);
     assert(transfers==after);
+    // Without the mainboard pull-ups the internal one still carries the panel
+    // at 10 kHz, instead of declaring it missing.
+    reset(); externalLevel=0; internalLevel=1;
+    assert(panel::init()==ESP_OK && panel::present() && panelReady);
+    assert(busSpeed==10000 && busInternalPullup && !strcmp(panel::bus(),"int"));
+    // Lines held low: reported, and no I2C traffic is attempted at all.
+    reset(); externalLevel=0; internalLevel=0;
+    const unsigned idle_transfers=transfers;
+    assert(panel::init()==ESP_OK && !panel::present() && !panelReady);
+    assert(!strcmp(panel::bus(),"low") && transfers==idle_transfers);
+    // SDA and SCL bridged: both read high at idle, so one line is driven low
+    // and the other read back; the panel is absent but the bus is not blamed.
+    reset(); linesShorted=true;
+    const unsigned short_transfers=transfers;
+    assert(panel::init()==ESP_OK && !panel::present() && !panelReady);
+    assert(!strcmp(panel::bus(),"short") && transfers==short_transfers);
     puts("panel: detection, STOP ALL, button reports, debounce, LEDs, display calls and loss passed");
 }
 """

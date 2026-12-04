@@ -15,7 +15,6 @@
 namespace {
 constexpr gpio_num_t sda = GPIO_NUM_25, scl = GPIO_NUM_26, interrupt_pin = GPIO_NUM_27;
 constexpr uint16_t expander_address = 0x20;
-constexpr uint32_t bus_hz = 100000;
 constexpr int timeout_ms = 20;
 // MCP23017 registers with IOCON.BANK = 0.
 constexpr uint8_t iodira = 0x00, iodirb = 0x01, gpintena = 0x04, intcona = 0x08, iocon = 0x0a,
@@ -32,8 +31,14 @@ constexpr unsigned flash_ticks = 20;    // ESP LED: 0.1 s flash every 2 s
 constexpr TickType_t settle = pdMS_TO_TICKS(20);
 constexpr int max_settle_reads = 5;
 
-i2c_master_bus_handle_t bus{};
+i2c_master_bus_handle_t i2c_bus{};
 i2c_master_dev_handle_t expander;
+// Idle levels sampled before the I2C driver starts separate a missing cable
+// from a missing pull-up: the mainboard fits 2.2 kOhm, the ESP32 board only a
+// weak internal one, which is too slow for 100 kHz.
+enum class Idle { unknown, external, internal, low, shorted };
+Idle idle = Idle::unknown;
+uint32_t bus_speed = 100000;
 TaskHandle_t task = nullptr;
 std::atomic<bool> available{false};
 using Listener = void (*)(uint8_t, uint32_t);
@@ -135,6 +140,57 @@ void on_interrupt(void *) {
     portYIELD_FROM_ISR(wake);
 }
 
+// Drive one line low and read the other: a solder bridge between SDA and SCL
+// still shows both high at idle, and every transfer then times out.
+bool drive_low_read(gpio_num_t low, gpio_num_t read) {
+    gpio_config_t output = {};
+    output.pin_bit_mask = 1ULL << low;
+    output.mode = GPIO_MODE_OUTPUT;
+    gpio_config(&output);
+    gpio_set_level(low, 0);
+    gpio_config_t input = {};
+    input.pin_bit_mask = 1ULL << read;
+    input.mode = GPIO_MODE_INPUT;
+    input.pull_up_en = GPIO_PULLUP_ENABLE;
+    gpio_config(&input);
+    vTaskDelay(1);
+    return gpio_get_level(read) == 0;
+}
+
+// Sample the two lines as plain inputs: with the mainboard pull-ups they read
+// high, with only the internal one they read low first and high after enabling
+// it, and a short or an unpowered panel holds them both low.
+void sample_idle() {
+    gpio_config_t input = {};
+    input.pin_bit_mask = (1ULL << sda) | (1ULL << scl);
+    input.mode = GPIO_MODE_INPUT;
+    input.pull_up_en = GPIO_PULLUP_DISABLE;
+    gpio_config(&input);
+    vTaskDelay(1);
+    const int external = (gpio_get_level(sda) << 1) | gpio_get_level(scl);
+    input.pull_up_en = GPIO_PULLUP_ENABLE;
+    gpio_config(&input);
+    vTaskDelay(1);
+    const int internal = (gpio_get_level(sda) << 1) | gpio_get_level(scl);
+    if (external == 3)
+        idle = Idle::external;
+    else if (internal == 3) {
+        idle = Idle::internal;
+        bus_speed = 10000;
+    } else
+        idle = Idle::low;
+    if (idle != Idle::low && (drive_low_read(sda, scl) || drive_low_read(scl, sda))) {
+        idle = Idle::shorted;
+        printf("panel: SDA and SCL shorted\n");
+    }
+    gpio_config_t release = {};
+    release.pin_bit_mask = (1ULL << sda) | (1ULL << scl);
+    release.mode = GPIO_MODE_INPUT;
+    release.pull_up_en = GPIO_PULLUP_ENABLE;
+    gpio_config(&release);
+    printf("panel: I2C idle %d/%d\n", external, internal);
+}
+
 bool configure() {
     i2c_master_bus_config_t bus_config = {};
     bus_config.i2c_port = -1;
@@ -142,17 +198,21 @@ bool configure() {
     bus_config.scl_io_num = scl;
     bus_config.clk_source = I2C_CLK_SRC_DEFAULT;
     bus_config.glitch_ignore_cnt = 7;
-    // The mainboard has 2.2 kOhm pull-ups for the 2 m cable.
-    bus_config.flags.enable_internal_pullup = false;
-    if (i2c_new_master_bus(&bus_config, &bus) != ESP_OK) {
+    // The mainboard has 2.2 kOhm pull-ups for the 2 m cable. Without them the
+    // internal pull-up is the only one left, so the bus drops to 10 kHz.
+    bus_config.flags.enable_internal_pullup = idle == Idle::internal;
+    if (i2c_new_master_bus(&bus_config, &i2c_bus) != ESP_OK) {
         printf("panel: no I2C bus\n");
         return false;
     }
+    // A slave left mid-transfer by an earlier reset can hold the bus; the
+    // driver's reset clocks it free before the first address.
+    i2c_master_bus_reset(i2c_bus);
     i2c_device_config_t device = {};
     device.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     device.device_address = expander_address;
-    device.scl_speed_hz = bus_hz;
-    if (i2c_master_bus_add_device(bus, &device, &expander) != ESP_OK) {
+    device.scl_speed_hz = bus_speed;
+    if (i2c_master_bus_add_device(i2c_bus, &device, &expander) != ESP_OK) {
         printf("panel: no I2C device handle\n");
         return false;
     }
@@ -177,14 +237,14 @@ bool configure() {
 // the MCP23017 and 0x3c the OLED, both on the same bus. One scan at startup,
 // because the panel is not a hot-plug part of this design.
 void scan() {
-    if (!bus) {
+    if (!i2c_bus) {
         printf("panel: no bus to scan\n");
         return;
     }
     printf("panel: I2C scan");
     bool found = false;
     for (int address = 0x08; address < 0x78; ++address) {
-        if (i2c_master_probe(bus, static_cast<uint16_t>(address), 5) != ESP_OK)
+        if (i2c_master_probe(i2c_bus, static_cast<uint16_t>(address), 5) != ESP_OK)
             continue;
         printf(" %02x", address);
         found = true;
@@ -194,6 +254,16 @@ void scan() {
 } // namespace
 
 esp_err_t panel::init() {
+    sample_idle();
+    if (idle == Idle::low) {
+        printf("panel: I2C lines held low\n");
+        atx::set_panel(false); // a shorted or unpowered panel cannot answer
+        return ESP_OK;
+    }
+    if (idle == Idle::shorted) {
+        atx::set_panel(false);
+        return ESP_OK;
+    }
     if (!configure()) {
         scan();
         atx::set_panel(false);
@@ -202,7 +272,7 @@ esp_err_t panel::init() {
     written = 0;
     available = true;
     // The OLED is optional: without it only drawing is skipped.
-    if (!panel_display::init(bus, esp_app_get_description()->version, esp_timer_get_time()))
+    if (!panel_display::init(i2c_bus, esp_app_get_description()->version, esp_timer_get_time()))
         printf("panel: no OLED at 0x3c\n");
     if (xTaskCreatePinnedToCore(run, "panel", 3072, nullptr, 3, &task, 0) != pdPASS) {
         available = false;
@@ -223,5 +293,15 @@ esp_err_t panel::init() {
 }
 
 bool panel::present() { return available; }
+
+const char* panel::bus() {
+    switch (idle) {
+        case Idle::external: return "ext";
+        case Idle::internal: return "int";
+        case Idle::low: return "low";
+        case Idle::shorted: return "short";
+        default: return "unknown";
+    }
+}
 
 void panel::set_listener(void (*callback)(uint8_t, uint32_t)) { listener = callback; }

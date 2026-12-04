@@ -314,9 +314,16 @@ assembly: firmware configures it once at startup and refuses ATX ON (FFF1
 `ERR PANEL`, and the POWER button) when it did not answer, so nothing plays
 without the physical STOP button. It is never probed again, because the panel
 is only connected before the whole assembly is powered. INFO reports `panel`.
-When the expander does not answer at startup, firmware scans the bus once and
-prints `panel: I2C scan ...`, because 0x20 tells whether the cable reached the
-panel, 0x3c only whether the OLED did, and `none` points at the cable or power.
+When the expander does not answer at startup, firmware samples the idle lines,
+checks for an SDA-SCL bridge and scans the bus once. INFO reports `i2c` as
+`ext` (mainboard pull-ups lifted both lines), `int` (only the internal pull-up
+did, so the bus runs at 10 kHz), `low` (lines held low) or `short` (SDA and SCL
+bridged, found by driving one line low and reading the other); `low` and
+`short` skip the I2C setup, because nothing can answer. `panel: I2C scan` then
+prints the answering addresses: 0x20 is the expander, 0x3c only the OLED, and
+`none` points at the cable or the panel supply. A probe that times out instead
+of reporting not-found means a slave holds SCL down, which points at the panel
+rather than at the cable, because a missing pull-up shows up as `low`.
 
 - Buttons are read only after the expander pulls INT (GPIO27) LOW; reading
   GPIOA clears it. A level counts when two reads 20 ms apart agree, and a
