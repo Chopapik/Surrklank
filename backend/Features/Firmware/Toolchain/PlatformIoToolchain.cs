@@ -55,6 +55,15 @@ public sealed class PlatformIoToolchain(IWebHostEnvironment environment) : IFirm
         RunAsync(["run", "-d", "firmware", "-e", "esp32", "-t", "upload", "--upload-port", port],
             logPath, reportOutput, cancellationToken);
 
+    public async Task<string> ReadBuiltIdentityAsync(CancellationToken cancellationToken)
+    {
+        byte[] image = await File.ReadAllBytesAsync(Path.Combine(_root, "firmware/.pio/build/esp32/firmware.bin"),
+            cancellationToken);
+        if (image.Length < 256 || image[0] != 0xE9)
+            throw new InvalidOperationException("Invalid ESP32 application image");
+        return Convert.ToHexStringLower(image.AsSpan(176, 32));
+    }
+
     private Process Start(string[] arguments)
     {
         var start = new ProcessStartInfo("pio")

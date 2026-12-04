@@ -39,6 +39,10 @@ public sealed class FirmwareUpdateUseCase(IDeviceConnection connection, BleOtaSe
         {
             job.Record("usb_upload");
             await toolchain.UploadUsbAsync(port!, job.GetLogPath(), job.ReportOutput, token);
+            // The upload target rebuilds and relinks before it flashes, so the
+            // image sha changes after BuildAsync. Verify the image that was
+            // written, otherwise a successful flash reports an identity mismatch.
+            identity = await toolchain.ReadBuiltIdentityAsync(token);
             transferSeconds = Math.Round(overall.Elapsed.TotalSeconds, 3);
         }
         else

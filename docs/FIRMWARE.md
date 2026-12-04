@@ -83,13 +83,16 @@ An older image without FFF2 notifications uses bounded legacy ready reads for
 its first update.
 
 After BLE flash validation, the backend requests REBOOT. Both upload modes
-reconnect and compare the running image identity with the built image, verify
-a PING/PONG exchange, and confirm any trial image before reporting
-`complete`. Progress reaching 100% alone is not success. The ESP-IDF partition
-table has `ota_0`, `ota_1` and `otadata` with rollback enabled; an unconfirmed
-trial rolls back after 60 seconds. If both application slots are unusable,
-physical USB recovery is required. The accepted BLE transfer target is at most
-60 seconds, not a guarantee on every host or radio link.
+reconnect and compare the running image identity with the image that was
+written, verify a PING/PONG exchange, and confirm any trial image before
+reporting `complete`. USB reads the identity back from `firmware.bin` after the
+upload, because the upload target rebuilds and relinks before it flashes, so
+the earlier build sha no longer describes the device. Progress reaching 100%
+alone is not success. The ESP-IDF partition table has `ota_0`, `ota_1` and
+`otadata` with rollback enabled; an unconfirmed trial rolls back after 60
+seconds. If both application slots are unusable, physical USB recovery is
+required. The accepted BLE transfer target is at most 60 seconds, not a
+guarantee on every host or radio link.
 
 The browser has no manual upload-cancel action. Closing it does not cancel the
 server job. Shutdown cancels owned work; a cancelled or failed operation must
