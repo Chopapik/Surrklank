@@ -144,29 +144,58 @@ bool configure() {
     bus_config.glitch_ignore_cnt = 7;
     // The mainboard has 2.2 kOhm pull-ups for the 2 m cable.
     bus_config.flags.enable_internal_pullup = false;
-    if (i2c_new_master_bus(&bus_config, &bus) != ESP_OK)
+    if (i2c_new_master_bus(&bus_config, &bus) != ESP_OK) {
+        printf("panel: no I2C bus\n");
         return false;
+    }
     i2c_device_config_t device = {};
     device.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     device.device_address = expander_address;
     device.scl_speed_hz = bus_hz;
-    if (i2c_master_bus_add_device(bus, &device, &expander) != ESP_OK)
+    if (i2c_master_bus_add_device(bus, &device, &expander) != ESP_OK) {
+        printf("panel: no I2C device handle\n");
         return false;
+    }
     const bool written_all = write(iocon, iocon_value) && write(iodira, button_inputs) &&
                              write(gppua, button_inputs) && write(intcona, 0) && write(gpintena, button_inputs) &&
                              write(olatb, 0) && write(iodirb, static_cast<uint8_t>(~led_outputs)) &&
                              write(gppub, static_cast<uint8_t>(~led_outputs));
     uint8_t check = 0, buttons = 0;
     // Reading back a register proves an MCP23017 answers, not only an ACK.
-    if (!written_all || !read(iodira, check) || check != button_inputs || !read(gpioa, buttons))
+    const bool read_back = read(iodira, check);
+    const bool read_buttons = read(gpioa, buttons);
+    if (!written_all || !read_back || check != button_inputs || !read_buttons) {
+        printf("panel: MCP23017 config failed (writes %d, iodira %02x/%02x, buttons %d)\n",
+               written_all, check, button_inputs, read_buttons);
         return false;
+    }
     pressed = ~buttons & button_inputs; // held at start: not a press
     return true;
+}
+
+// A missing panel still has to say whether the cable reached anything: 0x20 is
+// the MCP23017 and 0x3c the OLED, both on the same bus. One scan at startup,
+// because the panel is not a hot-plug part of this design.
+void scan() {
+    if (!bus) {
+        printf("panel: no bus to scan\n");
+        return;
+    }
+    printf("panel: I2C scan");
+    bool found = false;
+    for (int address = 0x08; address < 0x78; ++address) {
+        if (i2c_master_probe(bus, static_cast<uint16_t>(address), 5) != ESP_OK)
+            continue;
+        printf(" %02x", address);
+        found = true;
+    }
+    printf("%s", found ? "\n" : " none\n");
 }
 } // namespace
 
 esp_err_t panel::init() {
     if (!configure()) {
+        scan();
         atx::set_panel(false);
         return ESP_OK; // absence is a state, not an init error
     }

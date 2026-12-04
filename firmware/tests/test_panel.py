@@ -53,6 +53,7 @@ inline int i2c_master_transmit(int, const uint8_t* bytes, size_t size, int) {
     if(bytes[0]==0x15) ++olatbWrites; return ESP_OK; }
 inline int i2c_master_transmit_receive(int, const uint8_t* reg, size_t, uint8_t* out, size_t, int) {
     ++transfers; if(!answers) return ESP_FAIL; *out = *reg==0x12 ? gpioaLevel : registers[*reg]; return ESP_OK; }
+inline int i2c_master_probe(int, uint16_t, int) { return answers ? ESP_OK : ESP_FAIL; }
 """,
     "esp_app_desc.h": """#pragma once
 struct esp_app_desc_t { char version[32]; };

@@ -311,6 +311,9 @@ assembly: firmware configures it once at startup and refuses ATX ON (FFF1
 `ERR PANEL`, and the POWER button) when it did not answer, so nothing plays
 without the physical STOP button. It is never probed again, because the panel
 is only connected before the whole assembly is powered. INFO reports `panel`.
+When the expander does not answer at startup, firmware scans the bus once and
+prints `panel: I2C scan ...`, because 0x20 tells whether the cable reached the
+panel, 0x3c only whether the OLED did, and `none` points at the cable or power.
 
 - Buttons are read only after the expander pulls INT (GPIO27) LOW; reading
   GPIOA clears it. A level counts when two reads 20 ms apart agree, and a
