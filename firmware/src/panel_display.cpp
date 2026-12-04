@@ -154,8 +154,9 @@ bool panel_display::init(i2c_master_bus_handle_t bus, const char *version, int64
     esp_lcd_panel_dev_config_t panel_config = {};
     panel_config.bits_per_pixel = 1;
     panel_config.reset_gpio_num = -1;
+    // Rotate 180 degrees: the module sits upside down in the panel socket.
     if (esp_lcd_new_panel_ssd1306(io, &panel_config, &panel) != ESP_OK || esp_lcd_panel_init(panel) != ESP_OK ||
-        esp_lcd_panel_disp_on_off(panel, true) != ESP_OK)
+        esp_lcd_panel_mirror(panel, true, true) != ESP_OK || esp_lcd_panel_disp_on_off(panel, true) != ESP_OK)
         return false;
     snprintf(version_text, sizeof(version_text), "%s", version);
     available = true;

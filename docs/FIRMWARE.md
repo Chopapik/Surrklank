@@ -321,9 +321,10 @@ did, so the bus runs at 10 kHz), `low` (lines held low) or `short` (SDA and SCL
 bridged, found by driving one line low and reading the other); `low` and
 `short` skip the I2C setup, because nothing can answer. `panel: I2C scan` then
 prints the answering addresses: 0x20 is the expander, 0x3c only the OLED, and
-`none` points at the cable or the panel supply. A probe that times out instead
-of reporting not-found means a slave holds SCL down, which points at the panel
-rather than at the cable, because a missing pull-up shows up as `low`.
+`none` points at the cable, the panel supply or a solder joint. Probe timeouts
+do not prove that a slave holds SCL down: on the first assembled panel every
+address timed out while both lines idled high, and the cause was a bad joint on
+the expander, which answered after a reflow.
 
 - Buttons are read only after the expander pulls INT (GPIO27) LOW; reading
   GPIOA clears it. A level counts when two reads 20 ms apart agree, and a
@@ -348,7 +349,9 @@ rather than at the cable, because a missing pull-up shows up as `low`.
 ### Panel OLED
 
 `panel_display.cpp` draws the SSD1306 (0x3C, same bus) with ESP-IDF's
-`esp_lcd` driver and the 5x7 font in `panel_font.h`, at 1x, 2x or 3x. The
+`esp_lcd` driver and the 5x7 font in `panel_font.h`, at 1x, 2x or 3x, rotated
+180° (`esp_lcd_panel_mirror` on both axes), because the module sits upside down
+in the panel socket. The
 OLED is optional: without it, or after a failed transfer, only drawing stops;
 its state stays inside the firmware (UART log at startup, not in INFO or
 FFF2), because the backend cares only about the panel module as a whole.

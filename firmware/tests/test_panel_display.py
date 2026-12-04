@@ -50,6 +50,8 @@ inline unsigned pageWrites=0;
 inline bool drawFails=false;
 inline int esp_lcd_panel_init(int) { return ESP_OK; }
 inline int esp_lcd_panel_disp_on_off(int, bool) { return ESP_OK; }
+inline bool mirroredX=false, mirroredY=false;
+inline int esp_lcd_panel_mirror(int, bool x, bool y) { mirroredX=x; mirroredY=y; return ESP_OK; }
 inline int esp_lcd_panel_draw_bitmap(int, int x0, int y0, int x1, int y1, const void* data) {
     if(drawFails) return ESP_FAIL;
     if(x0!=0 || x1!=128 || y0%8 || y1-y0!=8) return ESP_FAIL;
@@ -79,6 +81,8 @@ int main(int, char** argv) {
     displayAnswers=true;
     // Boot splash: logo, name and version, all eight pages sent once.
     assert(panel_display::init(1,"0.2.0",0) && panel_display::present());
+    // The module is mounted upside down: the controller rotates the image.
+    assert(mirroredX && mirroredY);
     assert(pageWrites==8 && count(44,0,84,40)>200);
     dump("1-splash");
     // During the 2 s splash nothing new is sent; afterwards the status screen.
