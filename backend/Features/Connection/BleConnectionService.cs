@@ -614,7 +614,15 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
             await _discovery;
         if (_reconciliation != null)
             await _reconciliation;
-        using var operation = await ReserveAsync("disconnect", cancellationToken);
-        await operation.DisconnectAsync();
+        try
+        {
+            using var operation = await ReserveAsync("disconnect", cancellationToken);
+            await operation.DisconnectAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutdown cancels the token before the reservation is granted; the
+            // native adapter goes away with the process, so this is not an error.
+        }
     }
 }
