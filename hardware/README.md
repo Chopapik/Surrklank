@@ -3,8 +3,10 @@
 Status: **proposed design, not built or tested.** Signals, pins, pull
 resistors and power wiring of the planned boards are defined in
 [WIRING.md](../docs/WIRING.md); this file covers board-level design only.
-Firmware drives three FDD modules (12 drives) and keeps the actuator branch cleared; see
-[FIRMWARE.md](../docs/FIRMWARE.md#fdd-laboratory).
+Firmware drives three FDD modules (12 drives) and three actuator modules
+([chain map](../docs/WIRING.md#actuator-chain-map): LSM 1–4 on module 3, modules 1–2 spare); see
+[FIRMWARE.md](../docs/FIRMWARE.md#fdd-laboratory). Mainboard, panel, two FDD modules and
+one actuator module work on the bench (user report, 2026-12-06).
 
 KiCad 10 projects:
 
@@ -43,6 +45,58 @@ Freerouting 2.5.0 CLI build fails on board serialization and is not used.
   `check_panel.py` verify the netlist against WIRING.md rules written
   independently of the generator (drive header pins, pull-ups, register chain,
   ribbon, supplies).
+- `export_assembly.py fdd|actuator|mainboard|panel` (KiCad's Python) writes a one-page hand-soldering
+  guide to `fabrication/assembly/`: the board drawn from the PCB file with each
+  step's parts lit and pin 1 marked, plus measurements between stages. Step order
+  and notes are written per board in the script; it
+  fails if a step names a missing part or a part with pads is in no step, so a
+  changed board cannot silently drop a part from the guide.
+- `assembly/surrklank-cables.html` is the hand-written companion page for
+  building and connecting the ribbons (16-pin module ribbon, 10-pin panel
+  cable, split IDE drive cable), following the rules in WIRING.md; update it
+  together with any ribbon pinout change there.
+- `tools/led_boards_guide.py` (plain Python) writes
+  `assembly/surrklank-led-boards.html`, the hole-by-hole guide for the two
+  perfboard LED boards (WIRING.md, Running-LED boards). Parts and wires are
+  listed once by printed hole name; the script fails if a hole joins two nets,
+  a bare wire skips a hole or a net stays open, so edit the lists there, not
+  the HTML.
+- `tools/led_boards_steps.py` writes `assembly/surrklank-led-boards-steps.html`
+  from the same data: one step per screen (a part group, a bare wire or an
+  insulated wire), only its holes highlighted, then a beeper check: continuity
+  along the new connection and silence to every neighbouring hole of another
+  net. Progress is kept in the browser. It exists because two faults on the
+  first boards were solder bridges between neighbouring pads (3.3 V to GND, and
+  /OE to the 3.3 V bus) that a whole-board check found only after power-up, and
+  because one action at a time with an external checklist keeps the work
+  resumable after any break.
+- `tools/led_ribbon_check.py` writes `assembly/surrklank-led-ribbon-check.html`,
+  the IDC-16 ribbon check from actuator module OUT (J2) to the HDD LED board:
+  ribbon alone (J2 pad to LED board hole), module signal source (test header
+  J11, U4) through its 33 Ω output resistor to the LED board's 595 pin, and
+  neighbouring wires. Module pad positions are read from the module's
+  `.kicad_pcb`, so the drawing follows the real board.
+- `tools/led_boards_nets.py` writes `assembly/surrklank-led-boards-nets.html`,
+  the multimeter map for an already soldered board: clicking a hole or a net
+  button dims the board, draws that net in yellow and numbers its points; the
+  clicked hole is the fixed probe S. Tab 1 lists the points that must beep
+  against S, tab 2 one hole of every neighbouring net that must stay silent
+  (with the touching pad pairs ringed), and Shift + click or two typed holes
+  give the expected reading (same net, through a resistor, capacitor, LED or
+  the regulator, or silence). Ticks are stored in the browser. The layout
+  follows cognitive-accessibility guidance because the builder has ADHD:
+  one net in focus with everything else dimmed (help users maintain focus,
+  [W3C COGA](https://www.w3.org/TR/coga-usable/)), numbers on the drawing that
+  match the list and ticks on the page, because working memory may hold only
+  1–3 items and a process must not rely on memory (COGA); details behind
+  "Inne sieci" and a collapsed help (progressive disclosure), a fixed layout and
+  no animation (practitioner guidance:
+  [St Andrews](https://digitalcommunications.wp.st-andrews.ac.uk/2025/02/12/designing-for-users-with-adhd/),
+  [accessibilitychecker.org](https://accessibilitychecker.org/blog/neurodivergent-ux-design)).
+  The ADHD-specific sources are design guidance, not controlled studies;
+  research on feedback timing in ADHD is mixed
+  ([Sci. Rep. 2018](https://www.nature.com/articles/s41598-018-33551-3)), so the
+  page gives a result per measurement but does not rely on rewards or timers.
 - Routing is not deterministic: each run gives different tracks, and a run
   occasionally leaves a connection unrouted; rerun the build then. The build
   passes only with zero DRC violations and zero unconnected pads.
@@ -170,6 +224,17 @@ as an FDD module header.
 There is no factory assembly: bare boards are ordered and every part is bought
 separately and soldered by hand (SOIC, 0603 and SOT-223 included). The BOM
 written by `export_jlcpcb.py` doubles as a shopping list.
+
+Flux cleaning: soak the bare-part board in fresh 99 % isopropyl alcohol (a
+covered tray or jar, a few minutes), scrub with a stiff brush, then rinse with
+a second portion of clean IPA and let it dry, because dissolved rosin
+redeposits as a white haze when the dirty IPA evaporates on the board. Do it
+before plugging in the ESP32, OLED and DRV8833 modules, which must not be
+soaked. Do not rinse under tap water: rosin does not dissolve in water and its
+minerals and moisture stay under SOIC parts and in connectors. Blow-dry only
+with filtered, oil-free air. Sticky residue that survives IPA needs a
+dedicated flux remover matched to the flux; no-clean residue may be left if
+it is dry.
 
 `hardware/tools/export_review.py [board ...]` writes review tables to
 `hardware/fabrication/review/` (git-ignored): a pin-by-pin table per board from
