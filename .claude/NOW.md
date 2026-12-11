@@ -1,22 +1,36 @@
-# NOW: physical bring-up of PCB v0.1 (mainboard, panel, FDD module)
-Goal: FDD module passes `BUS TEST ON` (D1–D3 blink, J11 pin 5 follows), then drives connected.
-Done:
-- Panel: MCP23017 U1 did not ACK (bad joint); reflowed, panel answers. OLED rotated 180° (commit 1b59c96).
-- ATX switching from panel POWER works (user observed).
-- FDD module: power OK (J5 5.09 V, U6 out 3.31 V). D5 was reversed; fixed.
-- Mainboard FDD DATA path (G23 → RN5 pad 1/8 → J2 pin 1) blinks after rework.
-- Module: J1 pin 1, U1 pin 2 and pin 18, J11 pin 2 (B_DATA) blink.
-In progress: FDD module 1 passes BUS TEST: J11 pin 5 toggles 0 ↔ 3.3 V about every 1 s (user, multimeter).
-  Earlier "frozen chain" and "CLK low only 1.9 V" readings were most likely taken while the test was not running
-  (it stops on every ATX OFF) or with the multimeter averaging a changing signal. A second module with only
-  U1, RN1, RN2, C1, C6, C7, U6 also passes DATA through U1 (pin 18 toggles).
-Next step: fix D1–D4 orientation on module 1 (probably reversed like D5); then the 165 chain (D4, TRACK0/WP),
-  then a first drive. Commit docs/FIRMWARE.md bus-test note when the user agrees.
+# NOW: 3-module actuator chain bring-up (ULT read fault blocks LSM on module 3)
+Goal: LSM 1-4 play on actuator module 3; then delete this file.
+Done (committed on `pcb-modules`: "hardware: add hand-assembly guides…" and
+  "firmware, app: service mode, LSM Laboratory and the three-module actuator chain"):
+- Bring-up (2026-12-06): mainboard, panel, two FDD modules, actuator module 1 work
+  (docs/FIRMWARE.md "Bring-up chain test").
+- Service mode (service_bench.cpp, Features/Service, features/service) and LSM Laboratory
+  (lsm_engine.cpp, Features/Lsm, features/lsm): wave drive, one direction, no homing,
+  two steps per heard period.
+- Actuator chain map (2026-12-11), firmware/include/actuator_map.h +
+  docs/WIRING.md#actuator-chain-map: modules 1-2 M1-M2 `spare` (DRV8833, no role, service mode
+  only, never Laboratory), M3-M4 `reserved` (no DRV8833); module 3 M1-M4 = LSM 1-4. HDD LEDs
+  follow no bridge, only the LED test / SVC LEDSET; LSM LEDs follow module 3.
+- That image is on the device: USB upload 2026-12-11 with ATX OFF, identity 49e7ac0a…,
+  verified by the app job (identity + PONG).
+- LED boards: HDD board works (2026-12-08); LED running test passes through all 3 modules
+  (user observation 2026-12-11).
+In progress: ULT (nFAULT) read of the actuator chain is wrong. Raw fault mask 0xFF0 (modules
+  2 and 3 all LOW), later 0xF00 (module 3 all LOW). An open input reads HIGH (pull-up), so
+  suspect CLK165 (pin 11) missing or /PL (pin 9) stuck LOW from module 2 on. Not measured.
+  Effect: every LSM PLAY gets ERR LSM FAULT; service mode re-sleeps module 3 slots at once.
+Next step: with ATX ON, measure /PL (IDC pin 9, idle ~3.3 V) and CLK165 (pin 11) at module 2
+  and 3 IN; with ATX OFF, continuity of pins 9/11 module 1 OUT -> module 2 IN -> its 244/165
+  and on to module 3. Then SVC INFO `faults` must read 0 and LSM 1 on module 3 must play.
+  Claude may switch ATX on/off for these tests.
+Also open: LSM LED board had a 3.3 V-GND short (suspects O16-O17, I13-J13, J12-J13, I14-J14,
+  595 orientation, C1); confirm with the user whether it is fixed.
 Dead ends:
-- Readings right after ATX off/on or rework can be stale: bus test stops on ATX OFF; restart ESP and re-enable before measuring.
-- D1–D4 on the FDD module are probably reversed like D5; judge by pin voltages, not LEDs.
-- `i2c_master_probe` timeouts do not mean SCL held low (see docs/FIRMWARE.md).
-Waiting for user: decide next step (LEDs, 165 chain, first drive) and whether to commit.
-Unverified: 595 parallel outputs to the drives; 165 chain (D4); actuator module not started.
-Read first: docs/WIRING.md (FDD module circuit), docs/FIRMWARE.md (Bring-up chain test), hardware/tools/module_common.py (J11, U1 pins).
-Probe guides (not in repo, regenerate if lost): /private/tmp/claude-501/s/333386492455/scratchpad/guide/
+- A longer direction guard (15 ms) and an 8-pulse release limit did not fix FDD 6: reverted.
+- Steps at the requested rate sounded an octave low on LSM: now two steps per period.
+Waiting for user: delete the untracked docs/decisions/service-mode.md (its decisions are in
+  the body of the "firmware, app: service mode…" commit; Claude's delete was blocked by the permission check).
+Unverified: LSM on module 3 (blocked by ULT); LSM pitch after the two-step change, coil
+  heating; BLE disconnect ending service mode; FDD module 3 not built.
+Read first: docs/WIRING.md (Actuator chain map, Running-LED boards), docs/FIRMWARE.md
+  (Bring-up chain test, Service mode, LSM Laboratory), firmware/include/actuator_map.h.

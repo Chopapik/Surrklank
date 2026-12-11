@@ -15,8 +15,21 @@ The backend serializes native exchanges through a device reservation; see
 | --- | --- |
 | `ATX ON`, `ATX OFF` | Explicit output request; refused during conflicting ownership; `ATX ON` replies `ERR PANEL` when the remote panel was not detected at startup |
 | `ATX PREPARE` | Force OFF and reject ON until restart; refused while Laboratory is active |
-| `INFO` | JSON snapshot with image identity, OTA state, ATX state and sequences |
-| `BUS TEST ON`, `BUS TEST OFF` | Start/stop the bring-up chain wave; `ERR BUS BUSY` while the bus is not live (ATX OFF or PWR_OK LOW) or a drive is active |
+| `INFO` | JSON snapshot with image identity, OTA state, ATX state and sequences; `service` reports service mode (absent in older images) |
+| `BUS TEST ON`, `BUS TEST OFF` | Start/stop the bring-up chain wave; `ERR BUS BUSY` outside service mode, while the bus is not live (ATX OFF or PWR_OK LOW) or a drive is active |
+| `SVC ON`, `SVC OFF` | Enter/leave [service mode](FIRMWARE.md#service-mode); ON replies `ERR SVC BUS OFF` without a live bus and `ERR SVC BUSY` while a drive or LSM motor is active or a batch is pending |
+| `SVC FDD <1-12> <DS0\|DS1\|DS2\|MOTOR\|DIR> <0\|1>` | Latch one drive line; 1 = asserted (electrically LOW) |
+| `SVC STEP <1-12> <1-200> <1-300>` | Issue N STEP pulses at f Hz on one drive, without TRACK0 checks |
+| `SVC ACT <slot> EEP <0\|1>` | Wake/sleep one DRV8833 slot, 1–12 over the [chain map](WIRING.md#actuator-chain-map) (module = (slot − 1) / 4 + 1); a reserved slot (no DRV8833) is refused with `ERR SVC INVALID`; sleeping coasts both bridges; `ERR SVC LED TEST` while the LED test runs |
+| `SVC ACT <slot> <A\|B> <COAST\|FWD\|REV\|BRAKE>` | Set one bridge (A = IN1/IN2, B = IN3/IN4); FWD/REV return to COAST after 2 s |
+| `SVC LEDTEST <0-3>` | [LED board](WIRING.md#running-led-boards-proposed) test with every slot asleep: 0 off, 1 running light (HDD1–8, then LSM1–4, 250 ms each), 2 every LED on, 3 every LED blinking (1 s on, 1 s off); `ERR SVC BUSY` while BUS TEST runs |
+| `SVC LEDSET <hex>` | Hold the LED board bits (bit 0 = HDD1 … bit 11 = LSM4, `000`–`FFF`) with every slot asleep, so a meter can read each 595 output; ends with `SVC LEDTEST 0`, `SVC OFF` or bus power loss; `ERR SVC BUSY` while BUS TEST runs |
+| `SVC LINE <NONE\|CLK\|LATCH>` | During the LED test only (`ERR SVC LED TEST` otherwise): rewrite the frame, then hold the actuator-branch CLK or LATCH HIGH so a meter can find it on a board pin; module slots stay asleep because the test frame has no module bits; ends with `NONE` or when the LED test ends |
+| `SVC STOP` | Release every service output (FDD lines HIGH, trains cancelled, slots asleep) |
+| `SVC INFO` | JSON: `service`, `bus`, `asserted` (per drive, bits 1 DS0, 2 DS1, 4 DS2, 8 MOTOR, 16 DIR), `steps` (remaining per drive), `track0`, `write_protect` and `eep` masks (bit i = drive/slot i + 1), `installed` (slot mask without reserved slots; absent in older images), `bridges` (two letters per slot of the chain, reserved ones included: c, f, r, b), `faults` (ULT mask, −1 while the bus is not live), `bus_test`, `led_test` and `led_mode` (0 off, 1 running, 2 all, 3 blink, 4 `SVC LEDSET`; absent in older images) |
+| `LSM PLAY <mask> <mHz> <ms>` | Start [LSM](FIRMWARE.md#lsm-laboratory) motors together (bit 0 = LSM 1 … bit 3 = LSM 4, on the slots of the [chain map](WIRING.md#actuator-chain-map), pitch 1000–300000 mHz = two steps per period, 1–60000 ms); `LSM OK`, `ERR LSM BUSY` (bus not live, service mode, BUS TEST); the LSM LED lights while its motor plays, `ERR LSM FAULT` (ULT LOW on a chosen slot), `ERR LSM INVALID` |
+| `LSM STOP <1-4>`, `LSM STOPALL` | Put one/all LSM slots to sleep; `LSM OK` |
+| `LSM INFO` | JSON `{"lsm":[…]}`, four entries with `state` (idle, playing, stopped, error), `error` (none, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `steps` |
 | `FDD SELECT <1-12> <DS0\|DS1\|DS2>` | Store and apply one drive's select line; echoes the command, `ERR FDD BUSY` while a drive is active or a batch is pending, `ERR FDD STORAGE` when NVS fails, `ERR FDD INVALID` |
 | `PING <digits>` | Matching `PONG <digits>`; initiated manually |
 | `CONFIRM` | Confirm a trial image; `VALID` on success |
@@ -140,8 +153,11 @@ and STEP counts are estimates/issued commands, not measured head displacement.
 Firmware pushes changed state plus a refresh every 250 ms while any drive is
 active and every second when idle. A later push repairs a lost final
 Laboratory event. These are device-originated snapshots, not backend polling.
-Detected sequence gaps, an explicit command or an uncertain outcome can cause
-one FFF1 reconciliation. Reconnect reads every `LAB INFO` snapshot (1–`fdd_count`) after
+A Laboratory sequence gap does not trigger reconciliation, because each frame
+is a full snapshot and the next push repairs it; with 12 drives the idle pushes
+alone are 24 notifications per second, some are dropped, and refreshing on every
+gap kept the device reserved and the link unstable. An explicit command or an
+uncertain outcome can cause one FFF1 reconciliation. Reconnect reads every `LAB INFO` snapshot (1–`fdd_count`) after
 subscription. No Laboratory code reads subscribed FFF2.
 
 ## Compatibility and browser boundary

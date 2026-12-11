@@ -1,6 +1,7 @@
 // Actuator module k reports ULT of slots M1-M4 on bits 4(k-1)..4(k-1)+3. A
-// module that does not answer reads LOW on every slot, like four faults.
-export function describeActuators(faults: number | null, modules = 2): string[] {
+// module that does not answer reads LOW on every slot, like four faults. Reserved
+// slots without a DRV8833 read no fault through their pull-up.
+export function describeActuators(faults: number | null, modules = 3): string[] {
   return Array.from({ length: modules }, (_, index) => {
     const label = `Moduł aktuatorów ${index + 1}: `;
     if (faults === null) return label + 'nieznany (magistrala wyłączona)';

@@ -72,6 +72,10 @@ esp_err_t command(const uint8_t* input,uint16_t size,uint8_t** data,uint16_t* le
         snprintf(lastReply,sizeof(lastReply),"%s",accepted?(atx::is_on()?"ATX ON":"ATX OFF"):refused);
     }else if(!strncmp(line,"LAB ",4)){
         laboratory::command(line,lastReply,sizeof(lastReply));
+    }else if(!strncmp(line,"LSM ",4)){
+        laboratory::lsm_command(line,lastReply,sizeof(lastReply));
+    }else if(!strncmp(line,"SVC ",4)){
+        laboratory::service_command(line,lastReply,sizeof(lastReply));
     }else if(!strcmp(line,"BUS TEST ON") || !strcmp(line,"BUS TEST OFF")){
         bool enabled=!strcmp(line,"BUS TEST ON");
         strcpy(lastReply,laboratory::set_bus_test(enabled)?line:"ERR BUS BUSY");
@@ -115,9 +119,9 @@ void describe(char* text, size_t capacity){
     for(int i=0;i<fdd::count;++i)select_text[i]=(char)('0'+(int)lines[i]);
     select_text[fdd::count]=0;
     auto rails=atx::rails();
-    snprintf(text+end,capacity-end,",\"pwr_ok\":%s,\"pwr_ok_sequence\":%lu,\"bus_test\":%s,\"actuator_faults\":%s,\"select_lines\":\"%s\",\"panel\":%s,\"i2c\":\"%s\",\"fdd_count\":%d}",
+    snprintf(text+end,capacity-end,",\"pwr_ok\":%s,\"pwr_ok_sequence\":%lu,\"bus_test\":%s,\"service\":%s,\"actuator_faults\":%s,\"select_lines\":\"%s\",\"panel\":%s,\"i2c\":\"%s\",\"fdd_count\":%d}",
              rails.ok?"true":"false",(unsigned long)rails.sequence,
-             laboratory::bus_test_active()?"true":"false",fault_text,select_text,
+             laboratory::bus_test_active()?"true":"false",laboratory::service_active()?"true":"false",fault_text,select_text,
              panel::present()?"true":"false",panel::bus(),fdd::count);
 }
 esp_err_t info(const uint8_t*,uint16_t,uint8_t** data,uint16_t* length,void*,uint8_t* status){
@@ -128,6 +132,8 @@ void event(void*,esp_event_base_t,int32_t id,void* value){
     if(id==ESP_BLE_CONN_EVENT_DISCONNECTED){
         if(value)ESP_LOGW("connection","disconnected reason=0x%x",((esp_ble_conn_event_data_t*)value)->disconnected.reason);
         connectionHandle=0xffff;strcpy(lastReply,"IDLE");ota::disconnected();
+        // Service mode never outlives the client that drives it.
+        laboratory::end_service();
     }
     if(id==ESP_BLE_CONN_EVENT_CONNECTED && value){
         auto* event=(esp_ble_conn_event_data_t*)value;

@@ -59,10 +59,11 @@ bool read(uint8_t reg, uint8_t &value) {
 void lose() { available = false; }
 
 void press(uint8_t button) {
-    // STOP is local so it works without the app; it stops every drive.
+    // STOP is local so it works without the app; it stops every drive and LSM.
     if (button == panel::stop) {
         char reply[32];
         laboratory::command("LAB STOPALL", reply, sizeof(reply));
+        laboratory::lsm_command("LSM STOPALL", reply, sizeof(reply));
         panel_display::show_stop(esp_timer_get_time());
     } else if (button == panel::prev || button == panel::play || button == panel::next) {
         panel_display::show_notice(esp_timer_get_time()); // no MIDI player yet

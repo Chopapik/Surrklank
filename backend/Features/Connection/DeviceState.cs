@@ -15,6 +15,7 @@ public sealed class DeviceState
     public int? ActuatorFaults { get; private set; }
     public IReadOnlyList<string>? SelectLines { get; private set; }
     public bool? BusTest { get; private set; }
+    public bool? Service { get; private set; }
     public DeviceFirmwareDto? Firmware { get; private set; }
     public bool NeedsRefresh { get; private set; }
     private uint? _atxSequence;
@@ -48,6 +49,7 @@ public sealed class DeviceState
         ActuatorFaults = information.TryGetProperty("actuator_faults", out var faults) && faults.ValueKind == JsonValueKind.Number
             ? faults.GetInt32() : null;
         BusTest = information.TryGetProperty("bus_test", out var busTest) ? busTest.GetBoolean() : null;
+        Service = information.TryGetProperty("service", out var service) ? service.GetBoolean() : null;
         SelectLines = information.TryGetProperty("select_lines", out var lines) && lines.GetString() is { } digits
             ? digits.Select(digit => $"DS{digit}").ToArray() : null;
         uint? next = information.TryGetProperty("firmware_sequence", out var fwSeq) ? fwSeq.GetUInt32() : null;

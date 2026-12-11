@@ -2,13 +2,16 @@
 
 Surrklank is a local application for an ESP32 device. ASP.NET Core serves the
 React interface and communicates with the ESP32 over BLE. The firmware currently
-supports connection, ATX control, an FDD Laboratory for up to 12 drives (three FDD modules) and USB/BLE
-firmware maintenance. Laboratory motion has been exercised on two physical
-FDDs; see the [firmware limits](docs/FIRMWARE.md#fdd-laboratory).
+supports connection, ATX control, an FDD Laboratory for up to 12 drives (three FDD modules), an LSM Laboratory
+for four optical-drive steppers and USB/BLE
+firmware maintenance. The mainboard, the remote panel, two FDD modules and one
+actuator module (LSM 1–4) work on the bench; see the
+[bring-up state](docs/FIRMWARE.md#bring-up-chain-test) and
+[firmware limits](docs/FIRMWARE.md#fdd-laboratory).
 
 The wiring reference uses **LSM (Lead-Screw Motor)** for the removed optical-drive
-stepper motors with lead screws, alongside FDD and HDD. LSM/HDD playback remains
-unimplemented; see [instrument names](docs/WIRING.md#instrument-names).
+stepper motors, alongside FDD and HDD. HDD playback remains unimplemented; see
+[instrument names](docs/WIRING.md#instrument-names).
 
 ## Run
 
@@ -58,8 +61,16 @@ motor).
 
 **Linie SELECT napędów** sets the select line of each FDD: DS1 for typical PC
 drives, DS0 for Amiga drives. The ESP32 stores it and the fields are disabled
-while anything plays. The bring-up chain test has no UI control; see
-[FIRMWARE.md](docs/FIRMWARE.md#bring-up-chain-test).
+while anything plays.
+
+**Tryb serwisowy** is a bring-up tool used at your own risk: after a
+confirmation it lets you latch each drive's SELECT, MOTOR and DIR lines, send
+1–200 STEP pulses without TRACK0 checks, wake DRV8833 slots and drive their
+bridges (forward/reverse return to coast after 2 s), and watch raw TRACK0,
+WRITE PROTECT and ULT inputs. The bring-up chain test (`BUS TEST`) is switched
+there. A banner shows the mode; ATX OFF, PWR_OK loss, BLE disconnect and ESP32
+restart end it, and Laboratory is disabled while it is on. See
+[FIRMWARE.md](docs/FIRMWARE.md#service-mode).
 
 The FDD Laboratory selects one or several drives, frequency and playing time.
 A batch starts only after every selected drive passes its TRACK0 check.
@@ -74,6 +85,12 @@ and checks it before playing again. Live states and telemetry arrive over the
 same `/ws`. Stop and wait for parking
 before switching ATX off or uploading firmware. The physical ATX button is
 ignored while Laboratory owns the drives.
+
+**Laboratorium LSM** starts the chosen LSM 1–4 (actuator module 3, M1–M4;
+see the [chain map](docs/WIRING.md#actuator-chain-map))
+together at one frequency (1–300 Hz) for 1–60000 ms, separately from FDD. The
+shafts turn one way; there is no homing. A DRV8833 fault or a missing actuator
+module refuses the start. See [LSM Laboratory](docs/FIRMWARE.md#lsm-laboratory).
 
 Timing-capable firmware also retains a bounded FDD event history with ESP32
 monotonic timestamps. Integrations can query clock correspondence and replay

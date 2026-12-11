@@ -18,6 +18,6 @@ public sealed class DiagnosticsService(IDeviceConnection connection, LaboratoryS
         connection.SetDevice(await operation.ReadInfoAsync(cancellation));
         if (reply != command)
             throw new InvalidOperationException(reply == "ERR BUS BUSY"
-                ? "Bus test needs ATX ON with PWR_OK and no active drive" : reply);
+                ? "Bus test needs service mode, ATX ON with PWR_OK and no active drive" : reply);
     }
 }

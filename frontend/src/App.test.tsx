@@ -8,6 +8,9 @@ import type { ConnectionSnapshot } from './features/connection/connection.types'
 import type { FirmwareSnapshot } from './features/firmware/firmware.types';
 import { useLaboratoryStore } from './features/laboratory/laboratory.store';
 import type { LaboratoryMessage } from './features/laboratory/laboratory.types';
+import type { ServiceSnapshot } from './features/service/service.types';
+import { useServiceStore } from './features/service/service.store';
+import type { LsmSnapshot } from './features/lsm/lsm.types';
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -21,9 +24,10 @@ class FakeWebSocket {
     FakeWebSocket.instances.push(this);
   }
 
-  receive(connection: ConnectionSnapshot, firmware: FirmwareSnapshot = idleFirmware) {
+  receive(connection: ConnectionSnapshot, firmware: FirmwareSnapshot = idleFirmware, service: ServiceSnapshot | null = null,
+    lsm: LsmSnapshot | null = null) {
     this.onmessage?.(new MessageEvent('message', {
-      data: JSON.stringify({ type: 'state', connection, firmware }),
+      data: JSON.stringify({ type: 'state', connection, firmware, service, lsm }),
     }));
   }
 
@@ -41,7 +45,7 @@ const connected: ConnectionSnapshot = {
   state: 'connected', connected: true, error: null, session: 1,
   last_ping: null, device: null, events: [], mtu: 498, discovery: 'connected',
   atx_on: null, subscribed: false, operation: null, device_firmware: null,
-  pwr_ok: null, actuator_faults: null, select_lines: null, bus_test: null,
+  pwr_ok: null, actuator_faults: null, select_lines: null, bus_test: null, service: null,
 };
 const idleFirmware: FirmwareSnapshot = {
   stage: 'idle', progress: null, error: null, result: null, busy: false, events: [],
@@ -75,6 +79,7 @@ describe('Surrklank interface', () => {
     FakeWebSocket.instances = [];
     localStorage.clear();
     useConnectionStore.setState({ connection: null, socketState: 'waiting', statusReady: false, lastKnownState: null });
+    useServiceStore.setState({ snapshot: null });
     useLaboratoryStore.setState({ snapshot: { type: 'laboratory', available: false, supported: false, devices: [] } });
     vi.stubGlobal('WebSocket', FakeWebSocket);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([]), { status: 200 })));
@@ -156,7 +161,7 @@ describe('Surrklank interface', () => {
     const { socket } = renderApp();
     await establishConnection(socket);
     act(() => socket.laboratory(laboratorySnapshot('playing')));
-    expect((screen.getByRole('switch') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('switch', { name: 'Zasilanie ATX' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Stop FDD 1' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/laboratory/stop', expect.objectContaining({
@@ -199,15 +204,107 @@ describe('Surrklank interface', () => {
     const { socket } = renderApp();
     await establishConnection(socket);
     act(() => socket.receive(connected, { ...idleFirmware, stage: 'ble_upload', busy: true, progress: 50 }));
-    expect(screen.getByText('ble_upload')).toBeTruthy();
+    expect(screen.getByText('Wgrywanie przez BLE…')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('Trwa aktualizacja firmware');
     expect((screen.getByRole('progressbar') as HTMLProgressElement).value).toBe(50);
     expect((screen.getByRole('button', { name: 'Ping' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Anuluj' })).toBeNull();
-    act(() => socket.receive({ ...connected, operation: 'ping' }));
-    expect((screen.getByRole('switch') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toContain('inną operację');
     expect(socket.send).not.toHaveBeenCalled();
+  });
+
+  it('enters service mode only after confirming the risk', async () => {
+    const fetchMock = vi.mocked(fetch);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const { socket } = renderApp();
+    await establishConnection(socket);
+    act(() => socket.receive({ ...connected, service: false }));
+    const toggle = screen.getByRole('switch', { name: 'Tryb serwisowy' });
+    fireEvent.click(toggle);
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/service')).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      url === '/api/service' && init?.method === 'PUT' && init.body === JSON.stringify({ enabled: true }))).toBe(true));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    confirm.mockRestore();
+  });
+
+  it('shows service controls from ESP32 snapshots and blocks Laboratory while on', async () => {
+    const fetchMock = vi.mocked(fetch);
+    const { socket } = renderApp();
+    await establishConnection(socket);
+    act(() => socket.laboratory(laboratorySnapshot()));
+    const service: ServiceSnapshot = {
+      service: true, bus: true, asserted: [0, 2, 0, 0, 0, 0, 0, 0], steps: [0, 0, 0, 0, 0, 0, 0, 0],
+      track0: 0b10, write_protect: 0, eep: 1, bridges: 'fc'.padEnd(24, 'c'), faults: 0, bus_test: false, led_test: false, led_mode: 0,
+      installed: 0xf33,
+    };
+    act(() => socket.receive({ ...connected, service: true }, idleFirmware, service));
+    expect(screen.getAllByRole('alert').some((element) => element.textContent?.includes('TRYB SERWISOWY'))).toBe(true);
+    expect((screen.getByRole('button', { name: 'Uruchom zaznaczone FDD' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'DS1 FDD 2' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('combobox', { name: 'Mostek A slot 1' }) as HTMLSelectElement).value).toBe('FWD');
+    expect((screen.getByRole('combobox', { name: 'Mostek A slot 2' }) as HTMLSelectElement).disabled).toBe(true); // asleep
+    expect(screen.queryByRole('combobox', { name: 'Mostek A slot 3' })).toBeNull(); // reserved: no DRV8833
+    expect(screen.getAllByText('zarezerwowany (brak DRV8833)')).toHaveLength(4);
+    expect(screen.getByRole('combobox', { name: 'Mostek A slot 12' })).toBeTruthy(); // module 3 M4
+    expect(screen.getByRole('switch', { name: 'Test magistrali' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Miganie 1 s' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/service/led-test' &&
+      init?.body === JSON.stringify({ enabled: true, mode: 'blink' }))).toBe(true));
+    expect(screen.getByRole('button', { name: 'Wyłączony' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'MOTOR FDD 1' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/service/fdd' &&
+      init?.body === JSON.stringify({ device: 1, line: 'MOTOR', asserted: true }))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Do przodu FDD 2' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/service/step' &&
+      init?.body === JSON.stringify({ device: 2, count: 20, rate_hz: 20 }))).toBe(true));
+    const bodies = fetchMock.mock.calls.map(([, init]) => init?.body);
+    const dir = bodies.indexOf(JSON.stringify({ device: 2, line: 'DIR', asserted: true }));
+    expect(dir).toBeGreaterThanOrEqual(0); // forward sets DIR before the train
+    expect(dir).toBeLessThan(bodies.indexOf(JSON.stringify({ device: 2, count: 20, rate_hz: 20 })));
+    // ATX OFF ends the mode in firmware: controls disappear with the next snapshot.
+    act(() => socket.receive({ ...connected, service: false }, idleFirmware, null));
+    expect(screen.queryByRole('checkbox', { name: 'DS1 FDD 2' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Test magistrali' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Uruchom zaznaczone FDD' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('starts selected LSM motors together and shows their ESP32 state', async () => {
+    const fetchMock = vi.mocked(fetch);
+    const { socket } = renderApp();
+    await establishConnection(socket);
+    const start = () => screen.getByRole('button', { name: 'Uruchom zaznaczone LSM' }) as HTMLButtonElement;
+    expect(start().disabled).toBe(true); // firmware without LSM INFO
+    const idle = { state: 'idle', error: 'none', frequency_hz: 0, duration_ms: 0, elapsed_ms: 0, steps: 0 };
+    const lsm: LsmSnapshot = { lsm: [
+      { ...idle, state: 'playing', frequency_hz: 220, duration_ms: 2000, elapsed_ms: 500, steps: 110 },
+      { ...idle, state: 'error', error: 'fault' }, idle, idle,
+    ] };
+    act(() => socket.receive(connected, idleFirmware, null, lsm));
+    expect(screen.getByText('Gra · 220 Hz · 500/2000 ms')).toBeTruthy();
+    expect(screen.getByText('Błąd · błąd DRV8833 (ULT) albo moduł nie odpowiada')).toBeTruthy();
+    expect(start().disabled).toBe(true); // nothing selected
+    fireEvent.click(screen.getByRole('checkbox', { name: 'LSM 3' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'LSM 1' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Hz LSM' }), { target: { value: '110' } });
+    fireEvent.click(start());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/play' &&
+      init?.body === JSON.stringify({ motors: [1, 3], frequency_hz: 110, duration_ms: 2000 }))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop LSM 1' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/stop' &&
+      init?.body === JSON.stringify({ motor: 1 }))).toBe(true));
+    // Service mode owns the actuator outputs.
+    act(() => socket.receive({ ...connected, service: true }, idleFirmware, null, lsm));
+    expect(start().disabled).toBe(true);
+  });
+
+  it('does not lock controls during short background reservations', async () => {
+    const { socket } = renderApp();
+    await establishConnection(socket);
+    act(() => socket.receive({ ...connected, atx_on: false, operation: 'state_refresh' }));
+    expect((screen.getByRole('switch', { name: 'Zasilanie ATX' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('uses the selected CP2102 port and asks for confirmation before USB upload', async () => {
@@ -288,6 +385,7 @@ describe('Surrklank interface', () => {
     expect(screen.queryByText(/Brak zasilania głównego/)).toBeNull();
     expect(screen.getByText('Moduł aktuatorów 1: odpowiada, bez błędów')).toBeTruthy();
     expect(screen.getByText('Moduł aktuatorów 2: brak odpowiedzi')).toBeTruthy();
+    expect(screen.getByText('Moduł aktuatorów 3: odpowiada, bez błędów')).toBeTruthy();
   });
 
   it('sends one select change and locks select lines while a drive plays', async () => {

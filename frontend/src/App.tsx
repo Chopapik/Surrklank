@@ -4,12 +4,11 @@ import { useDeviceControls } from './features/application/useDeviceControls';
 import { useDrives } from './features/drives/useDrives';
 import { selectLines, type SelectLine } from './features/drives/drives.api';
 import { describeActuators } from './features/atx/power';
+import { ServiceSection } from './features/service/ServiceSection';
+import { LsmSection } from './features/lsm/LsmSection';
+import { controlStyle, preStyle, sectionStyle } from './shared/ui/styles';
+import { firmwareStageLabel, lastFirmwareAt } from './features/firmware/firmwareStage';
 
-const controlStyle =
-  '[font:inherit] p-[8px] [margin:6px_8px_6px_0] text-black bg-white ' +
-  '[border:2px_outset_#fff] rounded-none disabled:text-[#666] disabled:bg-[#ddd]';
-const sectionStyle = 'py-[18px] [border-top:1px_solid_#fff] mt-[20px]';
-const preStyle = 'whitespace-pre-wrap [overflow-wrap:anywhere]';
 
 export function App() {
   const laboratory = useLaboratory();
@@ -20,6 +19,11 @@ export function App() {
 
   return (
     <>
+      {connected && connection?.service && (
+        <p role="alert" className="sticky top-0 bg-white text-black font-bold p-[8px] m-0 z-10">
+          TRYB SERWISOWY WŁĄCZONY: blokady zdjęte, sterowanie ręczne na własną odpowiedzialność.
+        </p>
+      )}
       <h1>Surrklank</h1>
       <small className="block min-h-[1.2em]">{socketLabel}</small>
 
@@ -35,7 +39,7 @@ export function App() {
           Ping
         </button>
         <p>{pingText}</p>
-        <p className="text-white">{error || firmware.error || connection?.error || ''}</p>
+        {connection?.error && <p>{connection.error}</p>}
         <small>Ostatni odczyt firmware</small>
         <pre className={preStyle}>{connection?.device ? JSON.stringify(connection.device, null, 2) : ''}</pre>
       </section>
@@ -77,12 +81,16 @@ export function App() {
             </tr>;
           })}</tbody>
         </table>
-        <button className={controlStyle} disabled={!ready || !connected || !laboratory.snapshot.available || !laboratory.snapshot.supported || firmware.busy || uploadPending || laboratory.pending || !laboratory.devices.some((device) => device.selected)} onClick={laboratory.start}>Uruchom zaznaczone FDD</button>
+        <button className={controlStyle} disabled={!ready || !connected || !laboratory.snapshot.available || !laboratory.snapshot.supported || connection?.service === true || firmware.busy || uploadPending || laboratory.pending || !laboratory.devices.some((device) => device.selected)} onClick={laboratory.start}>Uruchom zaznaczone FDD</button>
         <button className={controlStyle} disabled={!ready || !connected || !laboratory.snapshot.available || firmware.busy || uploadPending || laboratory.stopping} onClick={() => laboratory.stop(undefined)}>Stop wszystkie FDD</button>
+        {connected && connection?.service && <p>Tryb serwisowy jest włączony: Laboratorium nie wystartuje, dopóki go nie wyłączysz.</p>}
         {laboratory.error && <p role="alert">{laboratory.error}</p>}
         <p>Licznik STEP i pozycja szacowana nie potwierdzają rzeczywistej liczby kroków głowicy.</p>
         <details><summary>Dane Laboratorium</summary><pre className={preStyle}>{JSON.stringify(laboratory.snapshot, null, 2)}</pre></details>
       </section>
+
+      {/* FDD playing does not block LSM: they use separate output branches. */}
+      <LsmSection busy={firmware.busy || uploadPending} />
 
       <section className={sectionStyle}>
         <h2 className="text-[20px]">Linie SELECT napędów</h2>
@@ -99,6 +107,8 @@ export function App() {
         {drives.error && <p role="alert">{drives.error}</p>}
       </section>
 
+      <ServiceSection busy={busy} fddCount={laboratory.devices.length} />
+
       <section className={sectionStyle}>
         <h2 className="text-[20px] min-h-[1.2em]">Firmware</h2>
         <select className={controlStyle} value={selectedPort} onChange={(event) => setSelectedPort(event.target.value)}>
@@ -110,7 +120,8 @@ export function App() {
         <button className={controlStyle} disabled={!ready || busy} onClick={() => requestUpload('ota')}>
           Kompiluj i wgraj przez BLE OTA
         </button>
-        <p>{firmware.stage}</p>
+        <p>{firmwareStageLabel(firmware.stage)}{lastFirmwareAt(firmware) && <span> · {lastFirmwareAt(firmware)}</span>}</p>
+        {(error || firmware.error) && <p role="alert">{error || firmware.error}</p>}
         <progress className="w-full accent-white" max="100" value={firmware.progress ?? 0} />
         <pre className={preStyle}>{firmware.result ? JSON.stringify(firmware.result, null, 2) : ''}</pre>
       </section>

@@ -76,7 +76,8 @@ public sealed class LaboratoryState(StateService updates)
             if (!_supported) return false;
             var sequences = bytes[1] == 3 ? _status : _parameters;
             if (!Accept(sequence, sequences[index])) return false;
-            if (sequences[index].HasValue && unchecked(sequence - sequences[index]!.Value) > 1) NeedsRefresh = true;
+            // No refresh on a sequence gap: each frame is the drive's full state or parameters and firmware
+            // republishes every drive at least once a second, so the next frame repairs a lost one.
             var state = _devices[index];
             if (bytes[1] == 3)
             {

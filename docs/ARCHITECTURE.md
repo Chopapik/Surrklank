@@ -19,7 +19,9 @@ WebSocket boundaries. The composition root remains `backend/Program.cs`.
 | `BleConnectionService` | Discover, own one BLE session, serialize native operations, decode device state |
 | `AtxService` | Send explicit ATX commands and prepare maintenance |
 | `DrivesService` | Send `FDD SELECT` for `PUT /api/drives/select` (`{"device":2,"line":"DS0"}`) |
-| `DiagnosticsService` | Send `BUS TEST ON/OFF` for `POST /api/bus-test` (`{"enabled":true}`); no UI control |
+| `DiagnosticsService` | Send `BUS TEST ON/OFF` for `POST /api/bus-test` (`{"enabled":true}`); the UI switch lives in the service section |
+| `ServiceBenchService` | Service mode: `PUT /api/service` (`{"enabled":true}`), `POST /api/service/fdd`, `/step`, `/actuator/eep`, `/actuator/bridge`, `/stop`; one short reservation per command; reads `SVC INFO` every 500 ms while the mode is on and publishes it as `service` in the `state` message |
+| `LsmService` | LSM Laboratory: `POST /api/lsm/play` (`{"motors":[1,3],"frequency_hz":220,"duration_ms":2000}`), `/stop` (`{"motor":1}`), `/stop/all`; one short reservation per command; reads `LSM INFO` once per BLE session and every 500 ms while a motor plays, published as `lsm` in the `state` message (null on firmware without LSM) |
 | `LaboratoryService` | Validate stop requests and exchange Laboratory commands |
 | `PlayLaboratoryBatchUseCase` | Validate, prepare, await readiness and commit an FDD batch |
 | `LaboratoryState` | Merge FFF2 device telemetry and FFF1 snapshots; invalidate lost state |
@@ -78,8 +80,10 @@ WebSocket actions, ATX commands, state reconciliation and maintenance share this
 reservation. Await all native calls before disposing it; overlapping calls on
 one reservation are unsupported. The reason is visible as
 `connection.operation`; a conflicting ATX or firmware HTTP request returns 409
-with `detail` and `operation`. The UI disables conflicting controls and shows
-the maintenance reason. WebSocket publication does not need a reservation.
+with `detail` and `operation`. The UI disables controls only during
+firmware maintenance and active Laboratory motion, and shows that reason. It
+ignores short reservations (state refresh, ATX, SELECT, ping), because the
+backend queues a request for up to 2 s; locking on them made every control blink. WebSocket publication does not need a reservation.
 
 ATX and firmware workflows depend on `IDeviceConnection` and `IDeviceOperation`,
 which expose owned operations without a native peripheral or semaphore. The
@@ -139,7 +143,7 @@ the head before starting. Manual STOP retains explicit parking.
 
 ## Current limits
 
-Only FDD Laboratory playback is implemented; LSM/HDD and MIDI playback are not.
+FDD and LSM Laboratory playback are implemented; HDD and MIDI playback are not.
 Remote panel PREV/PLAY/NEXT presses arrive as FFF2 type 6 and are dropped
 until a MIDI player consumes them; `AtxService` turns `ERR PANEL` into a
 "panel not connected" message.

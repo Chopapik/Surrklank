@@ -111,7 +111,7 @@ void show_stop(int64_t) { ++stops; }
 void show_notice(int64_t) { ++notices; }
 void update(const Status& status, int64_t) { ++updates; lastStatus=status; }
 }
-int stopAll=0;
+int stopAll=0, lsmStopAll=0;
 namespace atx {
 bool is_on() { return atxOn; }
 void set_panel(bool present) { panelReady=present; }
@@ -124,12 +124,14 @@ int rssi() { return -65; }
 namespace laboratory {
 void command(const char* text, char* reply, size_t capacity) {
     assert(!strcmp(text,"LAB STOPALL")); ++stopAll; snprintf(reply,capacity,"LAB OK"); }
+void lsm_command(const char* text, char* reply, size_t capacity) {
+    assert(!strcmp(text,"LSM STOPALL")); ++lsmStopAll; snprintf(reply,capacity,"LSM OK"); }
 }
 std::vector<std::pair<int,uint32_t>> events;
 void receive(uint8_t button, uint32_t sequence) { events.push_back({button,sequence}); }
 uint8_t pressing(int button) { return static_cast<uint8_t>(~(1u << (button-1))); }
 void reset() { answers=true; gpioaLevel=0xff; gpioaAfterDelay.clear(); memset(registers,0,sizeof(registers));
-    available=false; pressed=0; sequence=0; ticks=0; beat=0; written=-1; events.clear(); stopAll=0; panelReady=false;
+    available=false; pressed=0; sequence=0; ticks=0; beat=0; written=-1; events.clear(); stopAll=0; lsmStopAll=0; panelReady=false;
     stops=0; notices=0; externalLevel=1; internalLevel=1; pullUpEnabled=0; linesShorted=false; drivenLowPin=-1; }
 int main() {
     panel::set_listener(receive);
@@ -146,7 +148,7 @@ int main() {
     // STOP: local STOP ALL, then the FFF2 report; release reports nothing.
     gpioaLevel=pressing(panel::stop);
     service(true);
-    assert(stopAll==1 && events.size()==1 && events[0].first==3 && events[0].second==1);
+    assert(stopAll==1 && lsmStopAll==1 && events.size()==1 && events[0].first==3 && events[0].second==1);
     assert(stops==1 && notices==0);
     gpioaLevel=0xff;
     service(true);

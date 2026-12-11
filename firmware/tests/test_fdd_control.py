@@ -80,6 +80,7 @@ inline int gptimer_start(int) { return 0; }
 """,
                 "driver/gpio.h": """#pragma once
 #include "esp_timer.h"
+#include "actuator_map.h"
 #include <vector>
 using gpio_num_t = int;
 constexpr int GPIO_NUM_23=23, GPIO_NUM_18=18, GPIO_NUM_22=22, GPIO_NUM_21=21,
@@ -90,7 +91,9 @@ struct GpioEvent { int pin, level; int64_t at; };
 inline std::vector<GpioEvent> gpio_events;
 inline int levels[40]={};
 inline fdd::Frame shifted, latched;
-inline uint64_t actuator_shifted=~0ULL, actuator_latched=~0ULL;
+// Every actuator register set: the state before the first clear.
+inline actuator::Frame actuator_ones() { actuator::Frame f; f.word[0]=f.word[1]=~0ULL; return f; }
+inline actuator::Frame actuator_shifted=actuator_ones(), actuator_latched=actuator_ones();
 // One CLK edge moves every FDD bit one stage further; the newest bit is bit 0.
 inline void shift_in(fdd::Frame& frame, int level) {
     for (int bit=fdd::frame_bits-1; bit>0; --bit) {
@@ -99,17 +102,18 @@ inline void shift_in(fdd::Frame& frame, int level) {
     }
     frame = level ? (frame | fdd::Frame::bit(0)) : (frame & ~fdd::Frame::bit(0));
 }
-// Three FDD and two actuator 165s: module 1 QH is read first; past the end
+// Three FDD and three actuator 165s: module 1 QH is read first; past the end
 // the OUT pull-up reads HIGH. Actuator D4-D7 are tied to GND.
 inline uint8_t module_inputs[3]={255,255,255};
-inline uint8_t actuator_inputs[2]={0x0f,0x0f};
+inline uint8_t actuator_inputs[3]={0x0f,0x0f,0x0f};
 inline unsigned clock_edges=0;
 inline int input_index=0;
 inline int gpio_set_level(int pin, int value) {
     gpio_events.push_back({pin,value,fake_now});
     if(pin==18 && value && !levels[pin]) {
         shift_in(shifted, levels[23]);
-        actuator_shifted=(actuator_shifted<<1)|levels[17];
+        actuator_shifted.word[1]=(actuator_shifted.word[1]<<1)|(actuator_shifted.word[0]>>63);
+        actuator_shifted.word[0]=(actuator_shifted.word[0]<<1)|uint64_t(levels[17]);
         ++clock_edges;
     }
     if(pin==22 && value && !levels[pin]) latched=shifted;
@@ -121,7 +125,7 @@ inline int gpio_set_level(int pin, int value) {
 inline int gpio_get_level(int pin) {
     const int module=input_index/8;
     const uint8_t* inputs = pin==35 ? actuator_inputs : module_inputs;
-    return module >= (pin==35 ? 2 : 3) ? 1 : (inputs[module] >> (7-input_index%8))&1;
+    return module >= 3 ? 1 : (inputs[module] >> (7-input_index%8))&1;
 }
 inline int gpio_config(const gpio_config_t*) { return 0; }
 inline int gpio_set_direction(int,int) { return 0; }
@@ -134,8 +138,8 @@ inline int gpio_set_direction(int,int) { return 0; }
             binary = root / "fdd-control-test"
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                             "-I", str(root), "-I", str(ROOT / "include"), "-I", str(ROOT / "src"),
-                            str(ROOT / "tests/fdd_control_test.cpp"), str(ROOT / "src/fdd_engine.cpp"),
-                            "-o", str(binary)], check=True)
+                            str(ROOT / "tests/fdd_control_test.cpp"), str(ROOT / "src/fdd_engine.cpp"), str(ROOT / "src/service_bench.cpp"),
+                            str(ROOT / "src/lsm_engine.cpp"), str(ROOT / "src/led_boards.cpp"), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
 

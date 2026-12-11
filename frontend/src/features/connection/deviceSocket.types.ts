@@ -2,11 +2,15 @@ import { laboratoryMessageSchema } from '../laboratory/laboratory.types';
 import { z } from 'zod';
 import { firmwareSnapshotSchema } from '../firmware/firmware.types';
 import { connectionSnapshotSchema } from './connection.types';
+import { serviceSnapshotSchema } from '../service/service.types';
+import { lsmSnapshotSchema } from '../lsm/lsm.types';
 
 export const deviceStateMessageSchema = z.object({
   type: z.literal('state'),
   connection: connectionSnapshotSchema,
   firmware: firmwareSnapshotSchema,
+  service: serviceSnapshotSchema.nullable().optional().default(null),
+  lsm: lsmSnapshotSchema.nullable().optional().default(null),
 });
 export type DeviceStateMessage = z.infer<typeof deviceStateMessageSchema>;
 

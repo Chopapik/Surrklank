@@ -247,8 +247,8 @@ into the actuator branch (more than four modules plus a 16-LED board), latches
 them, shifts an inactive FDD image and then enables the shared /OE. 595 output
 registers power up in an undefined state, so this safe frame is written again
 on every return of PWR_OK before /OE goes LOW.
-LSM/HDD playback is not implemented, so every DRV8833 stays asleep (EEP LOW)
-and coasting. FDD frames share CLK with the actuator branch but never pulse its
+Outside service mode and LSM tones every DRV8833 stays asleep (EEP LOW) and
+coasting. FDD frames share CLK with the actuator branch but never pulse its
 latch. When the bus stops being live (ATX OFF or PWR_OK lost) it returns to the
 idle bus; active drives and a pending batch end in `error` with
 `power_lost`, every position becomes unknown and no parking is attempted. The
@@ -268,16 +268,18 @@ module) becomes the `actuator_faults` mask in INFO; D4–D7, tied to GND, are
 ignored. A missing actuator module or ribbon reads LOW through the mainboard
 pull-down, so it looks like four faults; the UI shows this as an
 actuator-chain diagnostic ("no response"). ULT reports over-current and
-over-temperature, not an open or missing coil. Faults are only reported, not
-acted on: LSM/HDD playback is not implemented and every DRV8833 stays asleep.
+over-temperature, not an open or missing coil. Service mode and LSM tones put
+a faulted slot to sleep; otherwise every DRV8833 is asleep anyway.
 Whether ULT can report a fault while EEP holds the driver asleep is not
 verified.
 
 ### Bring-up chain test
 
-`BUS TEST ON` (FFF1, or `POST /api/bus-test` through the backend; there is no
-UI control for this rarely used bring-up tool) needs a live bus and no active drive; `LAB BEGIN` is rejected
-while it runs. The motion task then clocks a wave of eight ones and eight zeros
+`BUS TEST ON` (FFF1, `POST /api/bus-test`, or the switch in the service
+section) needs service mode, a live bus and no active drive; `LAB BEGIN` is
+rejected while it runs. It runs only in service mode, because a test left
+running outside any visible mode blinked the LEDs and blocked Laboratory without
+explanation; leaving service mode ends it. The motion task then clocks a wave of eight ones and eight zeros
 into both 595 branches, one CLK every 125 ms, and never pulses either LATCH.
 Only the shift registers and their QH′ outputs change; drive lines and
 DRV8833 inputs keep the latched idle frame. The bring-up LEDs D1–D3 on every
@@ -288,7 +290,27 @@ test, so re-enable it after every ATX ON before measuring: a reading taken
 while it is off shows a static chain and looks like a fault. It checks the
 serial data path only, not 595 outputs, pull-ups or the 165 chains. On the
 first assembled FDD module the end of the chain (J11 pin 5) toggled at about
-1 s with a multimeter; the actuator module is not tested.
+1 s with a multimeter.
+
+Bring-up state (user report, 2026-12-06): the mainboard, the remote panel, two
+FDD modules and one actuator module work. Drives on both FDD modules home and
+play in Laboratory, and LSM motors on actuator module 1 play. Faults found on
+the way were soldering faults (a GPIO32–GPIO33 short and open GPIO32/34
+traces on the mainboard, a ULT fault on actuator slot M4), fixed by
+re-soldering. These are the user's observations through the application, not
+electrical measurements; FDD module 3 is not built.
+
+Three-module actuator chain (2026-12-11, user observations through the app, not
+measurements): the LED running test passes through modules 1–3 to both LED
+boards, so the 595 path and the 88-bit frame work. The ULT read does not: the
+raw fault mask was `0xFF0` (modules 2 and 3 all LOW), later `0xF00` (module 3
+all LOW). An open ULT input would read HIGH through its pull-up, so the
+hypothesis is a missing CLK165 (pin 11) or a /PL (pin 9) stuck LOW on the 165
+path from module 2 on. Until it is fixed, every LSM on module 3 is refused with
+`ERR LSM FAULT`, and service mode puts an awakened module 3 slot straight back
+to sleep, because firmware trusts ULT. The image with the current
+[chain map](WIRING.md#actuator-chain-map) (identity `49e7ac0a…`) was uploaded
+over USB with ATX OFF on 2026-12-11; nothing on module 3 has played yet.
 
 The host tests exercise the real scheduling engine with simulated sensors,
 missed head movement, unequal return counts, parallel batches and stop/fault
@@ -308,6 +330,126 @@ faults have not been exercised physically. Keep ATX OFF during uploads.
 
 References: [Espressif BLE OTA example](https://github.com/espressif/esp-iot-solution/tree/5fbb2597b88f21ec41e952f81292ccd6ae569761/examples/bluetooth/ble_profiles/ble_ota),
 [ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-reference/system/ota.html).
+
+### Service mode
+
+Service mode is a deliberate bring-up tool: the user drives module outputs by
+hand and reads raw inputs to find where a signal stops, at their own risk.
+`service_bench.cpp` holds the platform-independent state (host test
+`tests/test_service_bench.py`); `fdd_control.cpp` applies it inside the motion
+task, which owns the frames, GPIO and mutex. Commands are in
+[BLE-PROTOCOL.md](BLE-PROTOCOL.md#fff1-commands-and-replies).
+
+- Entering (`SVC ON`) needs a live bus and no active Laboratory drive or LSM motor; it is
+  refused rather than stopping motion silently. `LAB BEGIN` is refused while
+  the mode is on.
+- The mode is not stored. ATX OFF or PWR_OK loss, BLE disconnect and ESP32
+  reset end it, because a forgotten mode surviving a restart is what happened
+  with BUS TEST; after the bus returns, the idle frame applies and the user
+  enters again.
+- FDD: SELECT (DS0/DS1/DS2), MOTOR and DIR are latched levels; STEP is a train
+  of 1–200 pulses at 1–300 Hz with no TRACK0 check and no 120-pulse seek limit.
+  The per-command cap stays, because a head at its mechanical end keeps
+  hammering it and one click must not grind without end. WRITE DATA and WRITE
+  GATE still have no output. The UI has no DIR switch: its "back" and
+  "forward" buttons set DIR before each train, because an unchecked DIR
+  silently meant "outward" and read as "no direction" during bring-up.
+- Actuators: per slot EEP and per bridge coast/forward/reverse/brake, slots
+  1–12 over the whole [chain map](WIRING.md#actuator-chain-map), spare slots
+  (a DRV8833 without an instrument) included, because service mode is where
+  they are tried before they get a role; a reserved slot (no DRV8833) is refused with `ERR SVC INVALID` and shown as reserved in
+  the UI (`installed` mask in `SVC INFO`). Forward
+  and reverse return to coast after 2 s, because a constant current heats an
+  LSM or VCM coil and a forgotten switch would burn it; brake carries no supply
+  current and is not limited. A ULT fault on an awake slot puts it to sleep at
+  once, so a missing actuator module or a broken 165 return (read as faults)
+  keeps its slots asleep.
+- Actuator frames shift 128 bits on the actuator DATA (leading zeros, then the
+  16 LED board bits and 24 bits per actuator module, 88 in all as
+  `actuator::Frame`) and pulse only
+  the actuator LATCH; the FDD branch shifts zeros on the shared CLK without its
+  LATCH, and the next FDD write shifts its full frame again. A frame is shifted
+  only when it differs from the last latched one.
+- `firmware/include/actuator_map.h` holds the
+  [chain map](WIRING.md#actuator-chain-map): `actuator::modules` (3) sets the
+  slot count, the ULT read and where the LED boards' bits start, because a
+  counted but missing module, or a missing count, would shift bits into the
+  wrong register; `slot_use` marks each slot reserved, spare or LSM
+  and `lsm_slot` says which slot drives which LSM. Change it and rebuild when drivers or modules move.
+- LED test (`SVC LEDTEST 1`): a running light over the
+  [LED boards](WIRING.md#running-led-boards-proposed), HDD1–8 then LSM1–4,
+  250 ms each; `SVC LEDTEST 2` lights every LED and `3` blinks them all
+  (1 s on, 1 s off), to check brightness and power at the full LED load, with every slot asleep and `SVC ACT` refused, so it checks every
+  LED, both 595s and both ribbons without driving a coil. It excludes BUS TEST,
+  whose wave never latches, and ends with `SVC LEDTEST 0`, leaving service mode
+  or bus power loss. `SVC LEDSET <hex>` (`POST /api/service/led-set {"mask":…}`)
+  holds fixed LED bits under the same rules instead, because a 250 ms step is
+  too short to read a 595 output with a multimeter. `SVC LINE CLK|LATCH`
+  (`POST /api/service/line`) then holds one of those lines HIGH, because a
+  multimeter cannot see their 1 µs pulses; only in the LED test, whose frame
+  keeps every module slot asleep.
+- Outside the test the LEDs follow the latched module frame
+  (`led_boards.cpp`, host test `tests/test_led_boards.py`): a bridge LED lights
+  while IN1 XOR IN2 (or IN3 XOR IN4) and 50 ms after, so short pulses stay
+  visible; an LSM LED while either bridge of its slot drives, because wave
+  drive alternates them. HDD LEDs follow no bridge and light only in the
+  test, because no slot has an HDD role yet.
+- Raw inputs: the backend reads `SVC INFO` every 500 ms while the mode is on
+  instead of a new FFF2 event, because 24 idle Laboratory notifications per
+  second already lose frames.
+
+Host tests cover the bench (levels, STEP train cadence and cap, actuator bit
+order, 2 s coast, ULT sleep, release) and the motion-task integration (BUS TEST
+and LAB BEGIN gating, ATX OFF ending the mode, latched service lines, LED test
+frames and the LSM LED hold). The BLE disconnect path, every physical output and
+the LED boards themselves are not tested yet.
+
+## LSM Laboratory
+
+`lsm_engine.cpp` plays the optical-drive steppers (LSM 1–4) on the slots of
+`actuator::lsm_slot`: LSM 1–4 on actuator module 3 M1–M4
+([chain map](WIRING.md#actuator-chain-map)); the spare slots of modules 1–2
+are never driven by Laboratory; host test
+`tests/test_lsm_engine.py`. Commands are `LSM PLAY/STOP/STOPALL/INFO` in
+[BLE-PROTOCOL.md](BLE-PROTOCOL.md#fff1-commands-and-replies). It is separate from
+FDD batches: no preparation or COMMIT, and FDD drives and LSM motors may play
+at the same time.
+
+- The motors are mounted without a carriage or end stop, so a tone turns the
+  shaft one way for its whole duration and there is no homing or position.
+- `LSM PLAY <mask> <mHz> <ms>` starts every chosen motor together at one
+  frequency (1–300 Hz, 1–60000 ms); a playing motor restarts. It is refused without
+  a live bus, in service mode or during BUS TEST (`ERR LSM BUSY`), and when a
+  chosen slot reads ULT LOW (`ERR LSM FAULT`), which also catches a missing
+  actuator module. `SVC ON` is refused while a motor plays, so the two owners
+  of the actuator outputs never overlap.
+- The frequency is the heard pitch: two steps per period (2–600 steps/s),
+  because one motor stepped at 300 steps/s tuned to 150 Hz on a guitar tuner
+  (one observation, 2026-12-06): wave drive alternates the A and B coils and
+  the two are never identical, so the sound repeats every second step.
+- Wave drive: one bridge at a time, A+, B+, A−, B−, on an absolute cadence, because DRV8833 modules have no current limit and wave
+  drive halves coil dissipation of two-phase drive; a bare motor needs no
+  torque. Coil heating at 5 V over a 60 s tone is not measured.
+- EEP rises with the first coil and the first step follows 1 ms later, the
+  DRV8833 wake time. Duration expiry, `LSM STOP`, the panel STOP button, a ULT
+  fault (state `error`, `fault`) and bus loss (`power_lost`) put the slot to
+  sleep with every IN LOW. Late work starts a fresh period instead of a burst.
+- Each step change rewrites the 128-bit actuator frame (about 0.3 ms with the
+  1 us delays), after the FDD frames of the same iteration so FDD timing is
+  unchanged; motors due together share one frame. Four motors at 300 Hz (2,400
+  frames/s) would take roughly 70 % of CPU1; late steps resync and
+  lower the pitch, and heavy FDD and LSM playing together may fault FDD
+  drives on late work. This is an estimate, not a measurement.
+- State is not in INFO (it has no room) nor in FFF2 (it already drops frames):
+  `LSM INFO` returns all four motors and the backend reads it every 500 ms
+  while one plays.
+
+Host tests cover the engine (validation, wave sequence, cadence, late resync,
+expiry, stop, fault, power loss) and the motion-task integration (fault and
+service-mode refusals, latched frames, INFO size). LSM motors played on actuator
+module 1 under the earlier one-module map (user report, 2026-12-06); on module 3
+they are not tested yet, and pitch after the two-step change and coil heating
+are not measured.
 
 ## Remote panel
 

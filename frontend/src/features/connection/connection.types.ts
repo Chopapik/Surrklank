@@ -71,5 +71,7 @@ export const connectionSnapshotSchema = z.object({
   actuator_faults: z.number().nullable().optional().default(null),
   select_lines: z.array(z.enum(['DS0', 'DS1', 'DS2'])).nullable().optional().default(null),
   bus_test: z.boolean().nullable().optional().default(null),
+  // null: firmware without service mode (docs/FIRMWARE.md#service-mode).
+  service: z.boolean().nullable().optional().default(null),
 });
 export type ConnectionSnapshot = z.infer<typeof connectionSnapshotSchema>;

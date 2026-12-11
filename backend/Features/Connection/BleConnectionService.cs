@@ -58,7 +58,8 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
                 _state == "connected" ? _deviceState.PwrOk : null,
                 _state == "connected" ? _deviceState.ActuatorFaults : null,
                 _state == "connected" ? _deviceState.SelectLines : null,
-                _state == "connected" ? _deviceState.BusTest : null);
+                _state == "connected" ? _deviceState.BusTest : null,
+                _state == "connected" ? _deviceState.Service : null);
         }
     }
 

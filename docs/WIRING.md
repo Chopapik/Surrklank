@@ -1,9 +1,11 @@
 # Wiring map
 
 This branch (`pcb-modules`) describes the **planned PCB wiring**: a mainboard
-and chained FDD and actuator modules. Nothing here is built or tested yet.
+and chained FDD and actuator modules. Bring-up state (user report, 2026-12-06):
+the mainboard, the remote panel, two FDD modules and one actuator module work
+with the PCB firmware; see [FIRMWARE.md](FIRMWARE.md#bring-up-chain-test).
 Firmware on this branch implements this wiring for three FDD modules (FDD1–12) and
-keeps the actuator branch cleared; it no longer matches the hand-wired assembly
+three actuator modules ([chain map](#actuator-chain-map)); it no longer matches the hand-wired assembly
 recorded in `docs/WIRING.md` on `main` (commit `30f4cbc`). See
 [FIRMWARE.md](FIRMWARE.md#fdd-laboratory). Board-level design (footprints,
 salvaged connectors, manufacturing) is in [hardware/README.md](../hardware/README.md).
@@ -21,13 +23,15 @@ control channel; a shared resonating enclosure does not make them one channel.
 
 Older `DVD1`–`DVD4` labels correspond to `LSM1`–`LSM4`. Wiring addresses
 `SLED 1`–`SLED 4` and internal `dvd_data`/`dvd_latch` names are retained.
-The display terminology does not add LSM playback support.
+LSM1–LSM4 sit on the slots of the [actuator chain map](#actuator-chain-map);
+the [LSM Laboratory](FIRMWARE.md#lsm-laboratory) plays them. No slot has an HDD
+role yet and HDD playback is not implemented.
 
 ## System overview
 
 ```text
 mainboard ──16-pin ribbon── FDD module 1 ──ribbon── FDD module 2 ── … FDD module N
-          └─16-pin ribbon── actuator module 1 ──ribbon── … actuator module N ── LED board
+          └─16-pin ribbon── actuator module 1 ──ribbon── … actuator module N ── HDD LED board ── LSM LED board
 ```
 
 - Two branches leave the mainboard on separate long, flexible ribbons
@@ -38,8 +42,8 @@ mainboard ──16-pin ribbon── FDD module 1 ──ribbon── FDD module 2
   (FDD 1–4 on module 1, nearest the mainboard, 5–8 on module 2, 9–12 on
   module 3). Drives are numbered in chain order; label them on the stack.
 - An actuator module carries up to four DRV8833 driver modules.
-- A proposed perfboard LED board ends the actuator branch (see
-  [Running-LED board](#running-led-board-proposed)).
+- Two proposed perfboard LED boards end the actuator branch (see
+  [Running-LED boards](#running-led-boards-proposed)).
 - ESP32, modules, drivers and drives share GND.
 
 ## Mainboard
@@ -248,6 +252,12 @@ is GND.
   pin. This is standard IDC behaviour, not tested on this hardware.
 - A socket turned 180° in the plane maps wire *w* to pin 17 − *w*.
 - Check all 16 wires for continuity and neighbour shorts before first use.
+  Seven spot checks accept a crimp (pin 1 and the last pin end to end, one
+  middle pin, no continuity within the first and last pair at both ends),
+  because IDC crimp faults (wrong face, rotated socket, shifted ribbon, uneven
+  press) affect the whole socket and show at its ends. A single open contact in
+  the middle is not covered: test every pin if the chain test stops at that
+  ribbon. Steps and drawings: `hardware/assembly/surrklank-cables.html`.
 
 ### Signal integrity
 
@@ -433,7 +443,48 @@ one bridge, so one DRV8833 serves two HDDs.
 
 Each coil connects between the two outputs of its bridge. Never join outputs of
 different bridges or connect a coil terminal to GND or +5 V. The assignment of
-LSM1–4 and HDD1–4 to modules and slots is configuration, not fixed wiring.
+instruments to modules and slots is configuration, not fixed wiring.
+
+### Actuator chain map
+
+The current assembly (user setup, 2026-12-11). Firmware holds this map in
+`firmware/include/actuator_map.h`; change it there when drivers or modules move.
+
+```text
+mainboard ─IDC-16─ module 1 ─IDC-16─ module 2 ─IDC-16─ module 3 ─IDC-16─ HDD board ─IDC-10─ LSM board
+                   M1 spare         M1 spare         M1 LSM1
+                   M2 spare         M2 spare         M2 LSM2
+                   M3 reserved      M3 reserved      M3 LSM3
+                   M4 reserved      M4 reserved      M4 LSM4
+```
+
+| Frame bits | Stage | Contents |
+| --- | --- | --- |
+| 0–23 | module 1 | slots 1–4: spare, spare, reserved, reserved |
+| 24–47 | module 2 | slots 5–8: spare, spare, reserved, reserved |
+| 48–71 | module 3 | slots 9–12: LSM1, LSM2, LSM3, LSM4 |
+| 72–79 | HDD board (595 #1) | HDD1–8 LEDs, LED test only |
+| 80–87 | LSM board (595 #2) | LSM1–4 LEDs, QE–QH unused |
+
+- Within a module, slot M*n* uses bits (*n* − 1) × 5 + 0…4 (IN1–IN4, EEP);
+  bits 20–23 are unused ([register order](#register-bit-order)). Bit 0 is
+  shifted last.
+- An LSM uses both bridges of its slot. A future HDD VCM would use one
+  bridge, so one DRV8833 can serve two HDDs independently; they share only
+  EEP (sleep), ULT (one fault sleeps both) and the VM supply.
+- A spare slot has a DRV8833 but no instrument, because it is not decided
+  whether it will drive an HDD, a stepper or a solenoid. Laboratory never
+  drives it; service mode can (`SVC ACT`).
+- Every module counts in the frame, populated or not, because its 595s are
+  always fitted and shift 24 bits; leaving one out would shift its bits into
+  the next module or the LED boards.
+- A reserved slot has no DRV8833. Firmware keeps it asleep and coasting and
+  refuses `SVC ACT` to it, and no instrument uses it. Its ULT pull-up reads
+  "no fault", so the raw fault mask still shows a module that does not answer
+  as four faults.
+- With older firmware (one actuator module, 40-bit frame) on this chain, the
+  LED and older frame bits reach modules 2 and 3 and can drive their coils:
+  keep ATX OFF until the device runs this map.
 
 ### Installed DRV8833 module and header pinout
 
@@ -472,55 +523,83 @@ compatible.
   (marked 10 µF tantalum, 0.01 µF and 2.2 µF), so they are not repeated on the
   carrier board.
 
-### Running-LED board (proposed)
+### Running-LED boards (proposed)
 
-Actuator module v0.1 has no indicator per motor. A hand-built perfboard at the
-**end of the actuator branch** shows which bridges are driving. Not built yet.
+Actuator module v0.1 has no indicator per motor. Two hand-built 50 × 70 mm
+perfboards at the **end of the actuator branch** show which instruments are
+driven. The HDD board runs the LED test on hardware (2026-12-08, after
+replacing a 74HC595 that did not shift); the LSM board is not working yet. The
+hole-by-hole soldering and bridging guide is
+[`hardware/assembly/surrklank-led-boards.html`](../hardware/assembly/surrklank-led-boards.html)
+(generated by `hardware/tools/led_boards_guide.py`, which checks that no hole
+joins two nets), with a one-step-per-screen build and check version in
+[`surrklank-led-boards-steps.html`](../hardware/assembly/surrklank-led-boards-steps.html)
+and a clickable multimeter map of every net in
+[`surrklank-led-boards-nets.html`](../hardware/assembly/surrklank-led-boards-nets.html).
 
 ```text
-mainboard ── actuator module 1 ── … ── actuator module N ──ribbon── LED board
-                                       OUT (J2)                     IN
+mainboard ── actuator module 1 ── … ── module N ──IDC-16── HDD board ──IDC-10, ~35 cm── LSM board
+                                       OUT (J2)            (595 #1)                      (595 #2)
 ```
 
-- One or two 74HC595 (DIP-16): 8 or 16 LEDs, one LED per bridge. A second 595
-  takes its SER from the first one's QH′; CLK, LATCH and /OE are shared.
-- Ribbon IN only: pin 1 DATA → SER (pin 14), pin 3 CLK → SRCLK (pin 11),
-  pin 5 LATCH → RCLK (pin 12), pin 7 /OE → /OE (pin 13), even pins GND.
-  Pins 9, 11, 13 and 15 are not connected; the last QH′ is not connected.
-  /MR (pin 10) to 3.3 V.
-- Power: +5 V and GND wires like every module, a THT LDO to 3.3 V
-  (MCP1700-3302E/TO, 1 µF in and out; not a 78L33, whose dropout is too high),
-  100 nF at each 595. Each LED through 330 Ω from a 595 output to GND
-  (red, yellow or green; about 4 mA).
-- The board has no input buffer, so it must stay last in the branch: a
+- **HDD board** (under the VCR housing): IDC-16 IN with the module ribbon
+  pinout (pin 1 DATA → SER, 3 CLK → SRCLK, 5 LATCH → RCLK, 7 /OE → /OE, even
+  pins GND; 9–15 not connected), KF301 for +5 V and GND, MCP1700-3302E/TO with
+  1 µF in and out (not a 78L33, whose dropout is too high), one 74HC595 and
+  eight red LEDs for HDD1–8, lit only by the LED test for now.
+- **LSM board** (centre of the VCR housing): IDC-10 only, one 74HC595 and four
+  green LEDs in the corners, one per LSM. It has no regulator, because the
+  HDD board's 3.3 V reaches it on IDC-10 pin 1.
+- IDC-10 from the HDD board: pin 1 3.3 V, 3 /OE, 5 LATCH, 7 CLK, 9 QH′ of
+  595 #1, each signal through 100 Ω, even pins GND; a straight cable, pin 1 to
+  pin 1. This order is the one the first boards were soldered with, kept
+  because it is the same at both ends and the cable is private to the pair.
+- Every box header sits with its key notch toward the board edge (row 18) and
+  pin 1 at the right end of row 17 seen from the parts side, because a keyed
+  plug has pin 2 beside pin 1 and pin 3 next to pin 1 in its row (KiCad
+  `Connector_IDC` footprint); numbering from the left end is the mirror image
+  and puts module pin 9 (/PL, idle high) on /OE.
+  The 100 Ω resistors damp ringing on the 35 cm cable.
+- HDD board: each red LED through 470 Ω from a 595 output to GND (measured
+  Vf about 1.8 V, about 3 mA), because 330 Ω was too bright.
+- LSM board: the green LEDs have no series resistor, wired straight from the
+  595 output to the anode, because they were bright enough without one; the
+  current is limited only by the green LED's Vf and the 595 output, not
+  measured yet.
+- /MR is tied to 3.3 V, 100 nF at each 595.
+- The boards have no input buffer, so they stay last in the branch: a
   mid-chain position would pass CLK, LATCH and /OE unbuffered to the next
   module, and a 74HC595 without Ioff would be back-powered while unpowered.
-  It is powered together with the modules. /OE (pull-up on the mainboard)
+  They are powered together with the modules. /OE (pull-up on the mainboard)
   keeps the LEDs off while the ESP32 boots.
 
-Bit assignment with two modules and two 595s (A = OUT1/OUT2, B = OUT3/OUT4):
+Bit assignment (A = OUT1/OUT2, B = OUT3/OUT4; the prefix is the actuator
+module number):
 
 | LED 595 | QA | QB | QC | QD | QE | QF | QG | QH |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1st (SER from module N) | 1 M1A | 1 M1B | 1 M2A | 1 M2B | 1 M3A | 1 M3B | 1 M4A | 1 M4B |
-| 2nd | 2 M1A | 2 M1B | 2 M2A | 2 M2B | 2 M3A | 2 M3B | 2 M4A | 2 M4B |
+| #1 HDD board, red | HDD1 | HDD2 | HDD3 | HDD4 | HDD5 | HDD6 | HDD7 | HDD8 |
+| #2 LSM board, green | LSM1 3 M1 | LSM2 3 M2 | LSM3 3 M3 | LSM4 3 M4 | – | – | – | – |
 
-The prefix is the actuator module number. With one 595, map the eight LEDs to
-the bridges in use.
+Firmware behaviour (`firmware/src/led_boards.cpp`):
 
-Firmware rules:
-
-- The actuator branch frame is `N × 24 + 8 × LED registers` bits. The LED
-  registers are the last stages in the chain, so their bits are shifted
-  first in each frame.
+- The actuator branch frame is `N × 24 + 16` bits with both LED boards (88
+  for the [chain map](#actuator-chain-map)). The
+  LED registers are the last stages in the chain, so their bits are shifted
+  first in each frame (the LSM board's first).
 - A bridge drives its coil only at IN1/IN2 (or IN3/IN4) = 10 or 01; 00 is coast
-  and 11 is brake. The LED of a bridge is `IN1 XOR IN2` (bridge A) or
-  `IN3 XOR IN4` (bridge B) of the same frame, so the rule needs no LSM, HDD or
-  electromagnet configuration. An LSM lights both LEDs of its slot.
-- Hold an LED for about 50 ms after the last driving frame so short pulses
-  stay visible.
-- Describe the chain as an ordered list of stages (for example
-  `[actuator, actuator, led8, led8]`), not as a module count.
+  and 11 is brake. A green LSM LED lights while either bridge of its slot
+  drives (`IN1 XOR IN2` or `IN3 XOR IN4` of the same frame), because wave
+  drive alternates them.
+- The red HDD LEDs follow no bridge: they light only in the LED test and
+  `SVC LEDSET`, because no slot has an HDD role yet and a spare bridge may end
+  up driving a stepper or a solenoid instead. When HDD playback exists, each
+  HDD gets its own LED, one per bridge.
+- An LED stays lit 50 ms after the last driving frame so short pulses stay
+  visible.
+- The firmware chain is the actuator modules of the
+  [chain map](#actuator-chain-map) (`actuator::modules`, 3) followed by both
+  LED boards.
 - The LEDs show the commanded state, not measured coil current; a broken coil
   or cable still lights its LED. ULT (nFAULT) reports driver faults.
 
@@ -540,7 +619,7 @@ nodes. +3.3 V (orange) is not used.
 | Mainboard | KF301 screw terminal, 4 poles (see [Power input](#power-input)) |
 | FDD module | One KF301, 2 poles (+5 V, GND); an on-board 3.3 V LDO makes the logic supply |
 | actuator module | One KF301, 4 poles (2 × +5 V, 2 × GND) for motor +5 V; the same LDO makes the logic supply |
-| LED board (proposed, perfboard) | +5 V and GND wires; THT MCP1700-3302E/TO makes 3.3 V |
+| LED boards (proposed, perfboard) | +5 V and GND wires to the HDD board; its THT MCP1700-3302E/TO makes 3.3 V for both |
 
 - Each module takes power from exactly one local source. Logic current is
   estimated at about 10 mA per module, mainly pull-ups. The LDO is an

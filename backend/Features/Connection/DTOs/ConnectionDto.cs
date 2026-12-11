@@ -19,7 +19,8 @@ public sealed record ConnectionDto(
     bool? PwrOk = null,
     int? ActuatorFaults = null,
     IReadOnlyList<string>? SelectLines = null,
-    bool? BusTest = null)
+    bool? BusTest = null,
+    bool? Service = null)
 {
     public bool Connected => State == "connected";
 }

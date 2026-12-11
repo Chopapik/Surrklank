@@ -1,4 +1,6 @@
 import { useLaboratoryStore } from '../laboratory/laboratory.store';
+import { useServiceStore } from '../service/service.store';
+import { useLsmStore } from '../lsm/lsm.store';
 import { useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { firmwareStatusKey } from '../firmware/firmware.types';
@@ -61,6 +63,8 @@ export function useDeviceSocket() {
           return;
         }
         queryClient.setQueryData(firmwareStatusKey, message.firmware);
+        useServiceStore.getState().receive(message.service);
+        useLsmStore.getState().receive(message.lsm);
         receiveConnection(message.connection);
       };
 
