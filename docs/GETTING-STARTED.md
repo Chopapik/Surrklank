@@ -80,8 +80,8 @@ ignored while Laboratory owns the drives.
 **Laboratorium LSM** starts the chosen LSM 1–4 (actuator module 3, M1–M4;
 see the [chain map](WIRING.md#actuator-chain-map))
 together at one frequency (1–300 Hz) for 1–60000 ms, separately from FDD. The
-shafts turn one way; there is no homing. A DRV8833 fault or a missing actuator
-module refuses the start. See [LSM Laboratory](FIRMWARE.md#lsm-laboratory).
+shafts turn one way; there is no homing. A DRV8833 fault, or an actuator branch
+with no module connected, refuses the start. See [LSM Laboratory](FIRMWARE.md#lsm-laboratory).
 
 Timing-capable firmware also retains a bounded FDD event history with ESP32
 monotonic timestamps. Integrations can query clock correspondence and replay
@@ -110,15 +110,16 @@ Run these after a change; they need no hardware:
 dotnet build backend/Surrklank.csproj
 npm --prefix frontend run build
 npm --prefix frontend test
-python3 backend/checks/test_device_state.py
-python3 firmware/tests/test_atx_power.py
-python3 firmware/tests/test_fdd.py
+for t in backend/checks/test_*.py firmware/tests/test_*.py; do python3 "$t" || break; done
 pio run -d firmware -e esp32
 ```
 
-The backend check compiles the production state decoder in a temporary .NET
-harness; the ATX check compiles the production C++ module with GPIO/FreeRTOS
-stubs. The FDD check exercises the production scheduling engine with simulated
-TRACK0 and movement, including unequal outward/return movement. These checks
-and builds do not exercise a physical ESP32. No C# test
-suite for the orchestration layer is included.
+Each `backend/checks/test_*.py` compiles production C# files (the FFF2 state
+decoder, the timing replay service, the BLE OTA sender) into a temporary .NET
+harness with offline substitutes; each `firmware/tests/test_*.py` compiles
+production C++ modules with a host compiler and GPIO/FreeRTOS stubs (see
+[FIRMWARE.md](FIRMWARE.md#build-and-dependencies)). These checks and builds do
+not exercise a physical ESP32. No C# test suite for the orchestration layer is
+included. For a smoke check of the running server without a device, start it
+with `BLE_AUTO_SCAN=false` (no automatic BLE scan) and request `GET /` and
+`GET /api/connection`.

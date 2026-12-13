@@ -125,6 +125,10 @@ millimetres and converted with `MM = 0.001`.
   - The panel lies on the table right of the frame; its ribbon is the
     tightest (20 mm slack). The proposed LED board is a placeholder
     perfboard inside the cover's front opening.
+  - The plan has one actuator module with LSM 1–4 on its M1–M4 and one LED
+    placeholder; the current assembly chains three actuator modules and two
+    LED boards ([chain map](../../docs/WIRING.md#actuator-chain-map)), which
+    the layout does not model yet.
   - Not modelled: power wiring, strain relief, bend radii and ribbon
     stiffness; ribbon collisions were checked by sampling in the scene.
 - `cables.py` — `build_cables(plan)` draws the routes: ribbons as flat

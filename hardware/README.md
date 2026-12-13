@@ -1,12 +1,12 @@
 # Surrklank PCB design
 
-Status: **proposed design, not built or tested.** Signals, pins, pull
-resistors and power wiring of the planned boards are defined in
+Status: **v0.1 ordered, hand-soldered and in bench bring-up**; what works is
+in the [bring-up state](../docs/FIRMWARE.md#bring-up-chain-test). Signals,
+pins, pull resistors and power wiring of the boards are defined in
 [WIRING.md](../docs/WIRING.md); this file covers board-level design only.
 Firmware drives three FDD modules (12 drives) and three actuator modules
 ([chain map](../docs/WIRING.md#actuator-chain-map): LSM 1–4 on module 3, modules 1–2 spare); see
-[FIRMWARE.md](../docs/FIRMWARE.md#fdd-laboratory). Mainboard, panel, two FDD modules and
-one actuator module work on the bench (user report, 2026-12-06).
+[FIRMWARE.md](../docs/FIRMWARE.md#fdd-laboratory).
 
 Ideas for the next board orders: [NEXT-REVISIONS.md](NEXT-REVISIONS.md).
 
@@ -19,8 +19,10 @@ KiCad 10 projects:
 | `mainboard/` | Mainboard v0.1: generated schematic and autorouted 100 × 80 mm 2-layer PCB (within the 100 × 100 mm low-cost fab class) |
 | `panel/` | Remote panel v0.1: generated schematic and autorouted 100 × 59 mm 2-layer PCB |
 | `surrklank-controller/` | Empty first KiCad project, superseded by `mainboard/` |
-| `lib/` | Custom symbols (DRV8833 module, ESP32 38-pin board), footprints (KF301 screw terminals, ESP32 board, DRV8833 module, Surrklank logo) and 3D models of the two purchased modules (`3d/`) |
+| `lib/` | Custom symbols (DRV8833 module, ESP32 38-pin board), footprints (KF301 screw terminals, ESP32 board, DRV8833 module, Surrklank logo) and 3D models of the two purchased modules (`3d/`). The KF301 and Surrklank mark footprints and the 3D models are written by scripts in `tools/`; the symbols and the other footprints have no generator |
 | `tools/` | Generators, netlist check and build script |
+| `assembly/` | Committed HTML guides for the ribbons and the perfboard LED boards (below) |
+| `layout/` | Blender model of the physical stack and cable routes ([layout/README.md](layout/README.md)) |
 
 Boards are generated, not edited by hand. One command rebuilds a board
 (schematic, ERC, netlist check, placement, autorouting, zone fill, DRC with
@@ -34,10 +36,16 @@ hardware/tools/build_panel.sh [work_dir]
 ```
 
 All wrap `build_module.sh fdd|actuator|mainboard|panel`, which stops at the first
-failing step. Placement, zones and branding of all boards live in
-`gen_module_pcb.py`.
+failing step. `gen_<board>.py` (`gen_fdd_module.py`, `gen_actuator_module.py`,
+`gen_mainboard.py`, `gen_panel.py`) writes the schematic with the helpers in
+`kicad_sch_lib.py` and the shared ribbon/buffer/power blocks in
+`module_common.py` (the FDD generator keeps its own copy, so its symbol UUIDs
+and PCB links stay stable). Placement, zones and branding of all boards live
+in `gen_module_pcb.py`. ERC/DRC reports and routing files go to the work
+directory (a temporary one by default), not into the repository.
 
-Requirements: KiCad 10 (its bundled Python runs `gen_module_pcb.py`), Freerouting
+Requirements: KiCad 10 (its bundled Python runs `gen_module_pcb.py`; the
+scripts use the macOS install paths under `/Applications/KiCad`), Freerouting
 2.5.0 jar in `~/.local/share/freerouting/bin/` (official GitHub release,
 SHA-256 `f6f51bb0…5de3c7`) and Java 25 (`brew install openjdk@25`). The script
 runs Freerouting headless with analytics and telemetry disabled. The native
@@ -48,7 +56,8 @@ Freerouting 2.5.0 CLI build fails on board serialization and is not used.
   independently of the generator (drive header pins, pull-ups, register chain,
   ribbon, supplies).
 - `export_assembly.py fdd|actuator|mainboard|panel` (KiCad's Python) writes a one-page hand-soldering
-  guide to `fabrication/assembly/`: the board drawn from the PCB file with each
+  guide from `assembly_template.html` to `fabrication/assembly/` (git-ignored, so a
+  fresh clone has no PCB soldering guides until the script runs): the board drawn from the PCB file with each
   step's parts lit and pin 1 marked, plus measurements between stages. Step order
   and notes are written per board in the script; it
   fails if a step names a missing part or a part with pads is in no step, so a
@@ -169,9 +178,7 @@ use detailed models of the purchased boards, measured from photos. They are rebu
 | Mainboard | ESP32 board, ATX switch and button, PWR_OK input, 5VSB supply, one ribbon connector per branch, remote panel connector |
 | FDD module | 3 × 74HC595, 1 × 74HC165, input buffer, LDO, two 40-pin IDE headers, IN/OUT ribbon connectors, one 2-pole KF301 |
 | actuator module | Four DRV8833 module positions, 3 × 74HC595, 1 × 74HC165, input buffer, LDO, IN/OUT ribbon connectors, one 4-pole KF301 |
-
-At least two module designs are needed. Whether the mainboard is a third design
-or is merged into one of them is not decided.
+| Remote panel | MCP23017 expander, buttons, status LEDs, OLED socket, cable header to the mainboard |
 
 ## Mainboard
 
@@ -314,17 +321,13 @@ in the JLCPCB placement preview.
 
 ## Open items
 
-- Before ordering: dry-fit the 1:1 sheet (`export_dryfit.py`) with the real ESP32
-  board, salvaged IDE header, KF301 terminals, buttons and OLED; measure the
-  DRV8833 module J1 and EEP pull-up supply with a multimeter.
+The bench checks still to do on the built boards (module 3.3 V and its ripple,
+back-powering, motor current, long ribbons) and the recorded pre-order
+measurements are in [PRE-ORDER-CHECKS.md](PRE-ORDER-CHECKS.md); the assembly
+guides refer to its numbered checks.
+
 - Parts: AMS1117 with the 22 µF 1206 ceramic is untested (datasheet silent on
   ceramics; scope the 3.3 V rail of the first module).
-- Power input: KF301 pole and body size against the bought terminals (generic values in the footprints).
 - MOTOR behaviour on the installed drives (the hand-wired assembly works with
   TRACK0 pulled up and no 595 output pull-ups).
 - Motor supply current per actuator module and wire gauge.
-- Firmware migration after assembly: six outputs per drive and a longer FDD
-  chain (48 output bits for two modules), 165 chains with WRITE PROTECT and
-  FAULT bits, configurable select line, EEP control, PWR_OK input on GPIO36,
-  actuator Q165 on GPIO35, DATA, CLK, LATCH and CLK165 held LOW (and /OE and
-  /PL HIGH) while ATX is off.

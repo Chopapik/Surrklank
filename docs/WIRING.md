@@ -1,12 +1,11 @@
 # Wiring map
 
-This branch (`pcb-modules`) describes the **planned PCB wiring**: a mainboard
-and chained FDD and actuator modules. Bring-up state (user report, 2026-12-06):
-the mainboard, the remote panel, two FDD modules and one actuator module work
-with the PCB firmware; see [FIRMWARE.md](FIRMWARE.md#bring-up-chain-test).
-Firmware on this branch implements this wiring for three FDD modules (FDD1–12) and
-three actuator modules ([chain map](#actuator-chain-map)); it no longer matches the hand-wired assembly
-recorded in `docs/WIRING.md` on `main` (commit `30f4cbc`). See
+This page describes the wiring of the PCB v0.1 boards: a mainboard and
+chained FDD and actuator modules. What works on the bench is in the
+[bring-up state](FIRMWARE.md#bring-up-chain-test). Firmware implements this
+wiring for three FDD modules (FDD1–12) and three actuator modules
+([chain map](#actuator-chain-map)); it does not match the earlier hand-wired
+assembly, whose wiring is `docs/WIRING.md` at commit `30f4cbc`. See
 [FIRMWARE.md](FIRMWARE.md#fdd-laboratory). Board-level design (footprints,
 salvaged connectors, manufacturing) is in [hardware/README.md](../hardware/README.md).
 
@@ -42,32 +41,32 @@ mainboard ──16-pin ribbon── FDD module 1 ──ribbon── FDD module 2
   (FDD 1–4 on module 1, nearest the mainboard, 5–8 on module 2, 9–12 on
   module 3). Drives are numbered in chain order; label them on the stack.
 - An actuator module carries up to four DRV8833 driver modules.
-- Two proposed perfboard LED boards end the actuator branch (see
-  [Running-LED boards](#running-led-boards-proposed)).
+- Two hand-built perfboard LED boards end the actuator branch (see
+  [Running-LED boards](#running-led-boards)).
 - ESP32, modules, drivers and drives share GND.
 
 ## Mainboard
 
 ### ESP32 GPIO
 
-| GPIO | Function | Status |
-| --- | --- | --- |
-| 23 | FDD branch DATA | as today |
-| 22 | FDD branch LATCH | as today |
-| 34 | FDD branch Q165 (input only) | as today |
-| 17 | actuator branch DATA | as today |
-| 16 | actuator branch LATCH | as today |
-| 35 | actuator branch Q165 (input only) | new, proposed |
-| 18 | CLK, both branches | as today |
-| 21 | /OE, both branches | as today |
-| 33 | /PL, both branches | as today (FDD only) |
-| 32 | CLK165, both branches | as today (FDD only) |
-| 19 | ATX PS_ON# transistor | as today |
-| 13 | ATX button | as today |
-| 36 | PWR_OK via divider (input only; GPIO39 is the alternative) | new, proposed |
-| 25 | Remote panel I2C SDA | new, proposed |
-| 26 | Remote panel I2C SCL | new, proposed |
-| 27 | Remote panel expander INT (input, 10 kΩ pull-up) | new, proposed |
+| GPIO | Function |
+| --- | --- |
+| 23 | FDD branch DATA |
+| 22 | FDD branch LATCH |
+| 34 | FDD branch Q165 (input only) |
+| 17 | actuator branch DATA |
+| 16 | actuator branch LATCH |
+| 35 | actuator branch Q165 (input only) |
+| 18 | CLK, both branches |
+| 21 | /OE, both branches |
+| 33 | /PL, both branches |
+| 32 | CLK165, both branches |
+| 19 | ATX PS_ON# transistor |
+| 13 | ATX button |
+| 36 | PWR_OK via divider (input only; GPIO39 is the alternative) |
+| 25 | Remote panel I2C SDA |
+| 26 | Remote panel I2C SCL |
+| 27 | Remote panel expander INT (input, 10 kΩ pull-up) |
 
 A GPIO shared by both branches drives each ribbon through its own series
 resistor. GPIO34–39 have no internal pull resistors.
@@ -152,10 +151,9 @@ button connects to the mainboard through a two-pin connector.
 ### Standby power and module back-powering
 
 With the ESP32 on standby power, module logic is unpowered while ATX is off.
-Ribbon signals must not back-power modules through register inputs. Planned
-measures: a module input buffer with power-off protection (a 74LVC244A-class
-part with Ioff) and 33 Ω series resistors on the mainboard outputs are in the
-design. Open: the mainboard pull-ups on /OE and /PL reach the module's own
+Ribbon signals must not back-power modules through register inputs. The
+boards have a module input buffer with power-off protection (a 74LVC244A-class
+part with Ioff) and 33 Ω series resistors on the mainboard outputs. Open: the mainboard pull-ups on /OE and /PL reach the module's own
 10 kΩ pull-ups (module RN2) through the 33 Ω resistors and can lift the
 unpowered module's 3.3 V rail; the level reached is not measured. Firmware must
 drive DATA, CLK, LATCH and CLK165 LOW while ATX is off, and must keep /OE and
@@ -163,8 +161,9 @@ drive DATA, CLK, LATCH and CLK165 LOW while ATX is off, and must keep /OE and
 
 ### Remote panel
 
-An optional panel on a cable of about 1–2 m brings the ATX button, status
-LEDs and later an I2C display and buttons closer to the user. Instruments stay
+The panel, on a cable of about 1–2 m, brings the ATX button, status LEDs, the
+OLED and the player buttons closer to the user; firmware requires it at ESP32
+start (see the last bullet below). Instruments stay
 on the 595/165 chains: I2C is too slow for STEP timing (100 µs motion tick,
 two frames per STEP) and is used only for this slow user interface. Panel
 schematic: `hardware/panel/surrklank-panel.kicad_sch` (generated, v0.1); the
@@ -180,8 +179,8 @@ mainboard connector is J6 (2 × 5 IDC, straight-through ribbon to panel J1):
 
 - I2C runs at 100 kHz with 2.2 kΩ pull-ups to ESP_3V3 on the mainboard, which
   keeps rise time within the standard-mode limit for about 2 m of ribbon; a
-  bus buffer is not planned. Planned panel parts: 0.96" SSD1306 OLED (I2C,
-  usually address 0x3C) and an MCP23017/PCF8574 expander for buttons and LEDs.
+  bus buffer is not planned. Panel parts: 0.96" SSD1306 OLED (I2C, address
+  0x3C) and an MCP23017 expander for buttons and LEDs.
 - Pin 9 lights while +5VSB is present and pin 10 while ATX main rails are up
   (measured rail, not the GPIO19 request); both work without firmware. Pin 10
   is driven by Q2 (MMBT3904 emitter follower, collector +5VSB, base from PWR_OK
@@ -511,9 +510,14 @@ compatible.
 
 - **EEP and J1.** With J1 closed (factory default) an on-board pull-up keeps the
   driver awake. With J1 open the chip's internal pull-down keeps it asleep until
-  the 595 drives EEP HIGH, the safest power-up state. The supply of the J1
-  pull-up is not documented; check it before driving EEP from 3.3 V against it.
-- **ULT** is open-drain and needs the carrier board's pull-up to read correctly.
+  the 595 drives EEP HIGH, the safest power-up state. On the installed modules
+  J1 is closed and cannot be opened; with 5 V on VCC the user measured EEP at
+  4.64 V (2026-11-15, supply voltage not recorded), so the J1 pull-up most
+  likely goes to the module supply and the 595 drives EEP against it. Open-J1 behaviour is not
+  measured.
+- **ULT** is open-drain and needs the carrier board's pull-up to read correctly:
+  on a bare module it floated (1.5 V on the meter, same measurement), so the
+  module has no ULT pull-up of its own and the 165 inputs never see 5 V.
 - **Current sense.** According to the vendor document, no sense resistors are
   fitted, so current regulation is inactive; only the IC's over-current,
   over-temperature and under-voltage protection applies. Not electrically
@@ -523,7 +527,7 @@ compatible.
   (marked 10 µF tantalum, 0.01 µF and 2.2 µF), so they are not repeated on the
   carrier board.
 
-### Running-LED boards (proposed)
+### Running-LED boards
 
 Actuator module v0.1 has no indicator per motor. Two hand-built 50 × 70 mm
 perfboards at the **end of the actuator branch** show which instruments are
@@ -603,9 +607,8 @@ Firmware behaviour (`firmware/src/led_boards.cpp`):
 - The LEDs show the commanded state, not measured coil current; a broken coil
   or cable still lights its LED. ULT (nFAULT) reports driver faults.
 
-A later actuator module revision is planned with a fourth 595 (U7) after U4
-(U4 QH′ → U7 SER → OUT DATA) carrying eight on-board bridge LEDs; the U2–U4 bit
-order above stays unchanged.
+On-board bridge LEDs for a later actuator module revision are planned in
+[hardware/NEXT-REVISIONS.md](../hardware/NEXT-REVISIONS.md).
 
 ## Power
 
@@ -619,7 +622,7 @@ nodes. +3.3 V (orange) is not used.
 | Mainboard | KF301 screw terminal, 4 poles (see [Power input](#power-input)) |
 | FDD module | One KF301, 2 poles (+5 V, GND); an on-board 3.3 V LDO makes the logic supply |
 | actuator module | One KF301, 4 poles (2 × +5 V, 2 × GND) for motor +5 V; the same LDO makes the logic supply |
-| LED boards (proposed, perfboard) | +5 V and GND wires to the HDD board; its THT MCP1700-3302E/TO makes 3.3 V for both |
+| LED boards (perfboard) | +5 V and GND wires to the HDD board; its THT MCP1700-3302E/TO makes 3.3 V for both |
 
 - Each module takes power from exactly one local source. Logic current is
   estimated at about 10 mA per module, mainly pull-ups. The LDO is an

@@ -2,7 +2,7 @@
 #include "actuator_map.h"
 #include <cstdint>
 
-// Running-LED boards (docs/WIRING.md#running-led-boards-proposed): two 74HC595
+// Running-LED boards (docs/WIRING.md#running-led-boards): two 74HC595
 // at the end of the actuator branch, after the last actuator module. The LSM
 // board's four green LEDs show LSM1-4 (actuator::lsm_slot). The HDD board's
 // eight red LEDs (HDD1-8, one per future HDD bridge) light only in the LED

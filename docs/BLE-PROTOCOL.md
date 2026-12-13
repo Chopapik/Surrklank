@@ -22,12 +22,12 @@ The backend serializes native exchanges through a device reservation; see
 | `SVC STEP <1-12> <1-200> <1-300>` | Issue N STEP pulses at f Hz on one drive, without TRACK0 checks |
 | `SVC ACT <slot> EEP <0\|1>` | Wake/sleep one DRV8833 slot, 1–12 over the [chain map](WIRING.md#actuator-chain-map) (module = (slot − 1) / 4 + 1); a reserved slot (no DRV8833) is refused with `ERR SVC INVALID`; sleeping coasts both bridges; `ERR SVC LED TEST` while the LED test runs |
 | `SVC ACT <slot> <A\|B> <COAST\|FWD\|REV\|BRAKE>` | Set one bridge (A = IN1/IN2, B = IN3/IN4); FWD/REV return to COAST after 2 s |
-| `SVC LEDTEST <0-3>` | [LED board](WIRING.md#running-led-boards-proposed) test with every slot asleep: 0 off, 1 running light (HDD1–8, then LSM1–4, 250 ms each), 2 every LED on, 3 every LED blinking (1 s on, 1 s off); `ERR SVC BUSY` while BUS TEST runs |
+| `SVC LEDTEST <0-3>` | [LED board](WIRING.md#running-led-boards) test with every slot asleep: 0 off, 1 running light (HDD1–8, then LSM1–4, 250 ms each), 2 every LED on, 3 every LED blinking (1 s on, 1 s off); `ERR SVC BUSY` while BUS TEST runs |
 | `SVC LEDSET <hex>` | Hold the LED board bits (bit 0 = HDD1 … bit 11 = LSM4, `000`–`FFF`) with every slot asleep, so a meter can read each 595 output; ends with `SVC LEDTEST 0`, `SVC OFF` or bus power loss; `ERR SVC BUSY` while BUS TEST runs |
 | `SVC LINE <NONE\|CLK\|LATCH>` | During the LED test only (`ERR SVC LED TEST` otherwise): rewrite the frame, then hold the actuator-branch CLK or LATCH HIGH so a meter can find it on a board pin; module slots stay asleep because the test frame has no module bits; ends with `NONE` or when the LED test ends |
-| `SVC STOP` | Release every service output (FDD lines HIGH, trains cancelled, slots asleep) |
+| `SVC STOP` | Release every service output (FDD lines HIGH, trains cancelled, slots asleep); `ERR SVC OFF` outside service mode |
 | `SVC INFO` | JSON: `service`, `bus`, `asserted` (per drive, bits 1 DS0, 2 DS1, 4 DS2, 8 MOTOR, 16 DIR), `steps` (remaining per drive), `track0`, `write_protect` and `eep` masks (bit i = drive/slot i + 1), `installed` (slot mask without reserved slots; absent in older images), `bridges` (two letters per slot of the chain, reserved ones included: c, f, r, b), `faults` (ULT mask, −1 while the bus is not live), `bus_test`, `led_test` and `led_mode` (0 off, 1 running, 2 all, 3 blink, 4 `SVC LEDSET`; absent in older images) |
-| `LSM PLAY <mask> <mHz> <ms>` | Start [LSM](FIRMWARE.md#lsm-laboratory) motors together (bit 0 = LSM 1 … bit 3 = LSM 4, on the slots of the [chain map](WIRING.md#actuator-chain-map), pitch 1000–300000 mHz = two steps per period, 1–60000 ms); `LSM OK`, `ERR LSM BUSY` (bus not live, service mode, BUS TEST); the LSM LED lights while its motor plays, `ERR LSM FAULT` (ULT LOW on a chosen slot), `ERR LSM INVALID` |
+| `LSM PLAY <mask> <mHz> <ms>` | Start [LSM](FIRMWARE.md#lsm-laboratory) motors together (bit 0 = LSM 1 … bit 3 = LSM 4, on the slots of the [chain map](WIRING.md#actuator-chain-map), pitch 1000–300000 mHz = two steps per period, 1–60000 ms); `LSM OK`, `ERR LSM BUSY` (bus not live, service mode, BUS TEST), `ERR LSM FAULT` (ULT LOW on a chosen slot), `ERR LSM INVALID`; the LSM LED lights while its motor plays |
 | `LSM STOP <1-4>`, `LSM STOPALL` | Put one/all LSM slots to sleep; `LSM OK` |
 | `LSM INFO` | JSON `{"lsm":[…]}`, four entries with `state` (idle, playing, stopped, error), `error` (none, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `steps` |
 | `FDD SELECT <1-12> <DS0\|DS1\|DS2>` | Store and apply one drive's select line; echoes the command, `ERR FDD BUSY` while a drive is active or a batch is pending, `ERR FDD STORAGE` when NVS fails, `ERR FDD INVALID` |
@@ -42,6 +42,14 @@ The backend serializes native exchanges through a device reservation; see
 | `LAB STOP <device>`, `LAB STOPALL` | Stop and park one/all drives; also cancel affected preparation |
 | `LAB INFO <device>` | JSON telemetry for one FDD, numbered 1–`fdd_count` |
 
+SVC commands other than `SVC INFO` reply `SVC OK` on success; outside service
+mode the output commands reply `ERR SVC OFF`, and a malformed or out-of-range
+command `ERR SVC INVALID`. Other refusals: `ATX ON` replies
+`ERR MAINTENANCE` once the maintenance lock is set (until restart) and
+`ATX OFF` replies it while instruments are active,
+`ATX PREPARE` replies `ATX OFF` or `ERR LAB BUSY`, `CONFIRM` and `REBOOT`
+reply `ERR CONFIRM`/`ERR REBOOT`, and an unknown command replies `ERR COMMAND`.
+
 FFF1 is a request/reply command channel. BLE connection, disconnection and
 discovery are link operations, not FFF1 commands. The OTA image is transferred
 through Espressif's separate service; see [firmware operation](FIRMWARE.md).
@@ -52,8 +60,10 @@ measured main rails, not the GPIO19 request; the sequence matches FFF2 type 5),
 k / 4 + 1, slot M(k % 4 + 1)) or `null` while the bus is not live, and
 `select_lines`: one digit per FDD, the DSx index (for example
 `"111111111111"`, all DS1), compact so INFO stays within the 512-byte reply,
-`panel` (remote panel detected and still answering) and `fdd_count` (12 for
-three FDD modules). A client treats a missing `fdd_count` as 8, the drive
+`panel` (remote panel detected and still answering), `i2c` (panel bus idle
+state at startup, see [remote panel](FIRMWARE.md#remote-panel)), `service`
+and `fdd_count` (12 for three FDD modules). While a client is connected it
+also carries the link's `interval_us` and `latency`. A client treats a missing `fdd_count` as 8, the drive
 count of older images. The worst case is now about 508 of 512 bytes, so a
 further INFO field needs a different home. With
 no actuator module connected every slot reads as a fault. `bus_test`,

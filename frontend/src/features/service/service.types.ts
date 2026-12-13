@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// SVC INFO (docs/BLE-PROTOCOL.md#service-mode). Asserted bits per drive follow the
+// SVC INFO (docs/BLE-PROTOCOL.md#fff1-commands-and-replies). Asserted bits per drive follow the
 // FDD line order; track0/write_protect/eep are masks, bit i = drive or slot i + 1;
 // bridges has two letters per actuator slot of the whole chain; installed masks out
 // reserved slots without a DRV8833 (docs/WIRING.md#actuator-chain-map).

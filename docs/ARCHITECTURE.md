@@ -1,12 +1,13 @@
 # Application architecture
 
 Surrklank runs one ASP.NET Core backend process. `Program.cs` serves the React
-build from `frontend/dist`, maps controllers and starts the BLE and firmware
-hosted services. Vite is a separate development server only; it proxies `/api`
+build from `frontend/dist`, maps controllers and starts the BLE, firmware,
+service-mode and LSM hosted services. Vite is a separate development server only; it proxies `/api`
 and `/ws` to ASP.NET. The ESP32 is the BLE GATT server; ASP.NET is its client.
 
 Backend code is grouped under `backend/Features/`: `Connection`, `Atx`,
-`Drives`, `Diagnostics`, `Firmware`, `Laboratory` and `Application`. Each feature owns its controller, service and
+`Drives`, `Diagnostics`, `Service`, `Lsm`, `Firmware`, `Laboratory` and
+`Application`. Each feature owns its controller, service and
 DTOs. `Shared/Http/LocalOrigin.cs` holds the origin check reused by HTTP and
 WebSocket boundaries. The composition root remains `backend/Program.cs`.
 
@@ -20,7 +21,7 @@ WebSocket boundaries. The composition root remains `backend/Program.cs`.
 | `AtxService` | Send explicit ATX commands and prepare maintenance |
 | `DrivesService` | Send `FDD SELECT` for `PUT /api/drives/select` (`{"device":2,"line":"DS0"}`) |
 | `DiagnosticsService` | Send `BUS TEST ON/OFF` for `POST /api/bus-test` (`{"enabled":true}`); the UI switch lives in the service section |
-| `ServiceBenchService` | Service mode: `PUT /api/service` (`{"enabled":true}`), `POST /api/service/fdd`, `/step`, `/actuator/eep`, `/actuator/bridge`, `/stop`; one short reservation per command; reads `SVC INFO` every 500 ms while the mode is on and publishes it as `service` in the `state` message |
+| `ServiceBenchService` | Service mode: `PUT /api/service` (`{"enabled":true}`), `POST /api/service/fdd`, `/step`, `/actuator/eep`, `/actuator/bridge`, `/led-test`, `/led-set`, `/line`, `/stop`; one short reservation per command; reads `SVC INFO` every 500 ms while the mode is on and publishes it as `service` in the `state` message |
 | `LsmService` | LSM Laboratory: `POST /api/lsm/play` (`{"motors":[1,3],"frequency_hz":220,"duration_ms":2000}`), `/stop` (`{"motor":1}`), `/stop/all`; one short reservation per command; reads `LSM INFO` once per BLE session and every 500 ms while a motor plays, published as `lsm` in the `state` message (null on firmware without LSM) |
 | `LaboratoryService` | Validate stop requests and exchange Laboratory commands |
 | `PlayLaboratoryBatchUseCase` | Validate, prepare, await readiness and commit an FDD batch |
@@ -49,8 +50,10 @@ React validates the envelope and writes it to the Laboratory Zustand store.
 HTTP acceptance never invents a playing or parked state. A closed browser
 socket invalidates Laboratory state, TRACK0 and estimated position immediately.
 
-The frontend keeps one presentation component, `App.tsx`, with behavior in
-feature hooks and HTTP operations in each feature's `.api.ts` module.
+The frontend has one main presentation component, `App.tsx`, plus section
+components for LSM Laboratory and service mode (`features/lsm/LsmSection.tsx`,
+`features/service/ServiceSection.tsx`), with behavior in feature hooks and
+stores and HTTP operations in each feature's `.api.ts` module.
 `useDeviceControls` coordinates availability and labels across connection, ATX
 and firmware features. Shared
 HTTP error decoding lives in `shared/http/readResponse.ts`. Zod schemas at the
@@ -60,7 +63,7 @@ older connection snapshots are normalized before entering application state.
 
 The firmware reports ATX output, PWR_OK and flash state through FFF2
 notifications. `connection` carries `pwr_ok`, `actuator_faults`,
-`select_lines` and `bus_test` from `DeviceState`; the last three come from
+`select_lines`, `bus_test` and `service` from `DeviceState`; all but `pwr_ok` come from
 INFO, which the backend reads after its own commands and after each PWR_OK
 event (actuator diagnostics change when the bus follows PWR_OK, and INFO has
 no periodic poll). Select lines are stored on the ESP32; the UI shows only device
@@ -169,16 +172,18 @@ FDD and LSM Laboratory playback are implemented; HDD and MIDI playback are not.
 Remote panel PREV/PLAY/NEXT presses arrive as FFF2 type 6 and are dropped
 until a MIDI player consumes them; `AtxService` turns `ERR PANEL` into a
 "panel not connected" message.
-Two physical FDDs pass playback/parking and stop checks; electrical levels,
-pulse accuracy and other drive models remain unverified.
+Drives on two PCB FDD modules home and play (user report, see the
+[bring-up state](FIRMWARE.md#bring-up-chain-test)); electrical levels, pulse
+accuracy and other drive models remain unverified.
 The app has no manual firmware-cancel command. FFF2 delivery is not acknowledged by the
 application, so an isolated final ATX/firmware event can remain unseen until reconnect.
 The backend reconciles detected sequence gaps and explicit ATX commands with a
 one-shot INFO request; it does not poll ATX periodically. Physical ATX output
-voltage is not measured; PWR_OK is the supply's own rail-good signal. New
-Drives/Diagnostics failure paths (busy reservation, refused or failed
-`FDD SELECT`, refused bus test, missing INFO fields on older firmware) have no
-automated C# tests.
+voltage is not measured; PWR_OK is the supply's own rail-good signal.
+Drives, Diagnostics, Service and LSM failure paths (busy reservation, refused
+or failed `FDD SELECT`, `SVC` or `LSM` commands, refused bus test, missing INFO
+fields on older firmware) have no automated C# tests; `backend/checks/` covers
+only the state decoder, timing replay and the OTA sender.
 
 ## Timing correspondence
 

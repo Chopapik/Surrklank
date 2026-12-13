@@ -10,13 +10,14 @@ dependencies, not application source.
 
 ```sh
 pio run -d firmware -e esp32
-python3 firmware/tests/test_atx_power.py
-python3 firmware/tests/test_fdd.py
-python3 firmware/tests/test_fdd_control.py
-python3 firmware/tests/test_panel.py
+for t in firmware/tests/test_*.py; do python3 "$t" || break; done
 ```
 
-These commands build/check locally and do not connect to a physical ESP32.
+Each `firmware/tests/test_*.py` compiles production sources with a host C++17
+compiler (`c++`), against GPIO/FreeRTOS/ESP-IDF stubs where needed, and runs
+the matching `*_test.cpp` or embedded checks. `firmware/dependencies.lock`
+records the component versions the build resolved. These commands
+build/check locally and do not connect to a physical ESP32.
 Physical USB or BLE OTA upload is a separate, explicitly authorized action.
 
 `main.cpp` initializes ATX output before NVS, BLE and OTA. `atx_power.cpp`
@@ -133,7 +134,7 @@ active or a batch is pending, because a change would deselect a moving or
 prepared drive. A change invalidates that drive's position, since it usually
 means another drive or jumper setting, so the next start homes it first. An idle drive has every select line HIGH, so a
 change has no electrical effect until that start. The
-hand-wired assembly on `main` is no longer supported by this firmware. DIR HIGH
+earlier hand-wired assembly (commit `30f4cbc`) is not supported by this firmware. DIR HIGH
 means toward TRACK0 in this software profile; the selected DSx LOW selects the
 drive. SELECT is
 asserted before preparation, kept through playing/manual parking and released at a
@@ -263,11 +264,15 @@ measurement; PWR_OK is, and FFF2 event type 5 reports each accepted change.
 Without the PWR_OK wire the bus never becomes live.
 
 The same /PL and CLK165 pass reads both 165 branches: GPIO34 for the FDD
-modules and GPIO35 for two actuator modules. ULT (D0–D3 of each actuator
-module) becomes the `actuator_faults` mask in INFO; D4–D7, tied to GND, are
-ignored. A missing actuator module or ribbon reads LOW through the mainboard
-pull-down, so it looks like four faults; the UI shows this as an
-actuator-chain diagnostic ("no response"). ULT reports over-current and
+modules and GPIO35 for the `actuator::modules` (3) actuator modules. ULT
+(D0–D3 of each actuator module) becomes the `actuator_faults` mask in INFO;
+D4–D7, tied to GND, are ignored. With no actuator module on the branch, Q165
+reads LOW through the mainboard pull-down, so every slot looks faulted; the UI
+shows this as an actuator-chain diagnostic ("no response"). A 165 that keeps
+its output LOW (for example with /PL held LOW, so QH stays on the grounded D7)
+reads as faults on its own and every later module. A module missing further
+down the chain is not detected: the previous module's 10 kΩ pull-up on its
+chained Q165 (RN2) shifts in HIGH, which reads as "no fault". ULT reports over-current and
 over-temperature, not an open or missing coil. Service mode and LSM tones put
 a faulted slot to sleep; otherwise every DRV8833 is asleep anyway.
 Whether ULT can report a fault while EEP holds the driver asleep is not
@@ -301,8 +306,8 @@ re-soldering. These are the user's observations through the application, not
 electrical measurements; FDD module 3 is not built.
 
 Three-module actuator chain (2026-12-11, user observations through the app, not
-measurements): the LED running test passes through modules 1–3 to both LED
-boards, so the 595 path and the 88-bit frame work. The ULT read does not: the
+measurements): the LED running test passes through all three actuator
+modules, so the 595 path through them works. The ULT read does not: the
 raw fault mask was `0xFF0` (modules 2 and 3 all LOW), later `0xF00` (module 3
 all LOW). An open ULT input would read HIGH through its pull-up, so the
 hypothesis is a missing CLK165 (pin 11) or a /PL (pin 9) stuck LOW on the 165
@@ -362,7 +367,7 @@ task, which owns the frames, GPIO and mutex. Commands are in
   and reverse return to coast after 2 s, because a constant current heats an
   LSM or VCM coil and a forgotten switch would burn it; brake carries no supply
   current and is not limited. A ULT fault on an awake slot puts it to sleep at
-  once, so a missing actuator module or a broken 165 return (read as faults)
+  once, so an empty actuator branch or a broken 165 return (read as faults)
   keeps its slots asleep.
 - Actuator frames shift 128 bits on the actuator DATA (leading zeros, then the
   16 LED board bits and 24 bits per actuator module, 88 in all as
@@ -377,7 +382,7 @@ task, which owns the frames, GPIO and mutex. Commands are in
   wrong register; `slot_use` marks each slot reserved, spare or LSM
   and `lsm_slot` says which slot drives which LSM. Change it and rebuild when drivers or modules move.
 - LED test (`SVC LEDTEST 1`): a running light over the
-  [LED boards](WIRING.md#running-led-boards-proposed), HDD1–8 then LSM1–4,
+  [LED boards](WIRING.md#running-led-boards), HDD1–8 then LSM1–4,
   250 ms each; `SVC LEDTEST 2` lights every LED and `3` blinks them all
   (1 s on, 1 s off), to check brightness and power at the full LED load, with every slot asleep and `SVC ACT` refused, so it checks every
   LED, both 595s and both ribbons without driving a coil. It excludes BUS TEST,
@@ -420,8 +425,9 @@ at the same time.
 - `LSM PLAY <mask> <mHz> <ms>` starts every chosen motor together at one
   frequency (1–300 Hz, 1–60000 ms); a playing motor restarts. It is refused without
   a live bus, in service mode or during BUS TEST (`ERR LSM BUSY`), and when a
-  chosen slot reads ULT LOW (`ERR LSM FAULT`), which also catches a missing
-  actuator module. `SVC ON` is refused while a motor plays, so the two owners
+  chosen slot reads ULT LOW (`ERR LSM FAULT`), which also catches an actuator
+  branch with no module connected, but not a module missing at the end of the
+  chain (see the ULT read above). `SVC ON` is refused while a motor plays, so the two owners
   of the actuator outputs never overlap.
 - The frequency is the heard pitch: two steps per period (2–600 steps/s),
   because one motor stepped at 300 steps/s tuned to 150 Hz on a guitar tuner

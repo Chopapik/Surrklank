@@ -53,7 +53,7 @@ public sealed class ServiceBenchService(IDeviceConnection connection, Laboratory
 
     public Task StopOutputsAsync(CancellationToken cancellation) => SendAsync("SVC STOP", cancellation);
 
-    // Running light on the LED boards with every actuator slot asleep (docs/WIRING.md#running-led-boards-proposed).
+    // Running light on the LED boards with every actuator slot asleep (docs/WIRING.md#running-led-boards).
     public static readonly string[] LedModes = ["running", "all", "blink"];
 
     public Task SetLedTestAsync(bool enabled, string mode, CancellationToken cancellation) =>
