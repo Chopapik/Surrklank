@@ -8,6 +8,8 @@ Firmware drives three FDD modules (12 drives) and three actuator modules
 [FIRMWARE.md](../docs/FIRMWARE.md#fdd-laboratory). Mainboard, panel, two FDD modules and
 one actuator module work on the bench (user report, 2026-12-06).
 
+Ideas for the next board orders: [NEXT-REVISIONS.md](NEXT-REVISIONS.md).
+
 KiCad 10 projects:
 
 | Folder | Content |
