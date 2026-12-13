@@ -18,7 +18,6 @@ KiCad 10 projects:
 | `actuator-module/` | actuator module v0.1: generated schematic and autorouted 120 × 80 mm 2-layer PCB |
 | `mainboard/` | Mainboard v0.1: generated schematic and autorouted 100 × 80 mm 2-layer PCB (within the 100 × 100 mm low-cost fab class) |
 | `panel/` | Remote panel v0.1: generated schematic and autorouted 100 × 59 mm 2-layer PCB |
-| `surrklank-controller/` | Empty first KiCad project, superseded by `mainboard/` |
 | `lib/` | Custom symbols (DRV8833 module, ESP32 38-pin board), footprints (KF301 screw terminals, ESP32 board, DRV8833 module, Surrklank logo) and 3D models of the two purchased modules (`3d/`). The KF301 and Surrklank mark footprints and the 3D models are written by scripts in `tools/`; the symbols and the other footprints have no generator |
 | `tools/` | Generators, netlist check and build script |
 | `assembly/` | Committed HTML guides for the ribbons and the perfboard LED boards (below) |
@@ -191,7 +190,8 @@ pin order listed by the seller and matching the silkscreen photo.
   with a caliper: 25.5 mm across the rows on pin outer edges (minus the 0.64 mm
   pin width) and 24.8 to 24.9 mm directly centre to centre; along a row 46.0 mm
   across 18 pitches (45.72 mm nominal). An earlier footprint used 25.4 mm and
-  did not fit a paper dry fit.
+  did not fit a paper dry fit; with 24.85 mm every part fitted the 1:1 print
+  (user report, 2026-11-14; the Molex key side was not checked separately).
 - The board plugs into two 1 × 19 female headers on the left of the PCB. Its
   antenna end is flush with the top edge and the top 3.6 mm under it carries
   no copper on either layer (Surrklank uses BLE). It does not overhang: the
@@ -321,10 +321,10 @@ in the JLCPCB placement preview.
 
 ## Open items
 
-The bench checks still to do on the built boards (module 3.3 V and its ripple,
-back-powering, motor current, long ribbons) and the recorded pre-order
-measurements are in [PRE-ORDER-CHECKS.md](PRE-ORDER-CHECKS.md); the assembly
-guides refer to its numbered checks.
+The bench checks still to do on the built boards (ribbons, module 3.3 V and
+its ripple, back-powering, motor current, long ribbons) and the open H2
+mounting-hole decision are in [PRE-ORDER-CHECKS.md](PRE-ORDER-CHECKS.md); the
+assembly guides refer to its numbered checks.
 
 - Parts: AMS1117 with the 22 µF 1206 ceramic is untested (datasheet silent on
   ceramics; scope the 3.3 V rail of the first module).

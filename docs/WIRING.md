@@ -359,7 +359,11 @@ could erase a disk.
 - TRACK0 and WRITE PROTECT have pull-ups to 3.3 V; the drive only pulls them LOW.
   The hand-wired assembly uses 5.1 kΩ for TRACK0.
 - Pull-ups are 4 × 0603 resistor arrays: 10 kΩ on drive inputs, 4.7 kΩ on
-  TRACK0 and WRITE PROTECT. The drives' own input terminations are not verified.
+  TRACK0 and WRITE PROTECT. The drives' own input terminations are not verified:
+  on one spare drive (model not recorded) with the data cable disconnected the
+  user measured TRACK0 (pin 26) at 3.44 V (2026-11-15), so that drive has no
+  pull-up to +5 V on TRACK0, and 0.1 V over the 3.3 V rail is within the 165's
+  VCC + 0.5 V rating. Drive inputs (pins 10–24) and WP were not measured.
 
 ### Drive cable
 
