@@ -19,7 +19,7 @@ KiCad 10 projects:
 | `mainboard/` | Mainboard v0.1: generated schematic and autorouted 100 × 80 mm 2-layer PCB (within the 100 × 100 mm low-cost fab class) |
 | `panel/` | Remote panel v0.1: generated schematic and autorouted 100 × 59 mm 2-layer PCB |
 | `surrklank-controller/` | Empty first KiCad project, superseded by `mainboard/` |
-| `lib/` | Custom symbols (DRV8833 module, ESP32 38-pin board) and footprints (KF301 screw terminals, ESP32 board, DRV8833 module, Surrklank logo) |
+| `lib/` | Custom symbols (DRV8833 module, ESP32 38-pin board), footprints (KF301 screw terminals, ESP32 board, DRV8833 module, Surrklank logo) and 3D models of the two purchased modules (`3d/`) |
 | `tools/` | Generators, netlist check and build script |
 
 Boards are generated, not edited by hand. One command rebuilds a board
@@ -53,6 +53,19 @@ Freerouting 2.5.0 CLI build fails on board serialization and is not used.
   and notes are written per board in the script; it
   fails if a step names a missing part or a part with pads is in no step, so a
   changed board cannot silently drop a part from the guide.
+- `render_boards.py [--turntable] [board ...]` writes the README renders
+  (`docs/img/<board>-top.png`, `-angle.png`, `-turn.gif`) from the real board
+  files with parts fitted. It renders a temporary copy and never edits a board.
+  The ESP32 dev board uses KiCad's official ESP32-WROOM-32, 1×19 socket and
+  micro-USB models on a plain carrier box from `gen_module_models.py`.
+  The DRV8833 breakout is a detailed model of the purchased black board
+  (parts, pads, top and bottom labels, measured from the seller's photos
+  within about 0.3 mm) from `gen_drv8833_model.py`, also attached to its
+  footprint, so KiCad's 3D viewer shows it. Both are VRML (`lib/3d/*.wrl`),
+  because no official model exists for these parts and writing STEP needs a
+  CAD kernel; VRML renders in KiCad but `pcb export step` leaves it out.
+  Needs KiCad 10 and, for GIFs, ffmpeg. The images sit in `docs/img/`,
+  not in the git-ignored `fabrication/`, because the README on GitHub shows them.
 - `assembly/surrklank-cables.html` is the hand-written companion page for
   building and connecting the ribbons (16-pin module ribbon, 10-pin panel
   cable, split IDE drive cable), following the rules in WIRING.md; update it
