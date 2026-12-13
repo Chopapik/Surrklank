@@ -11,6 +11,12 @@
 - After material behavior, architecture, protocol, firmware or integration
   changes, update the relevant shared docs in the same task. Describe current
   behavior; keep history in commits, not audit follow-ups or validation dumps.
+- `README.md` is the project's front page: what Surrklank is, what it looks
+  like and where to go next, short enough to read in one screen or two. Put
+  details (setup steps, API, firmware, wiring) in `docs/` or
+  `hardware/README.md` and leave one sentence with a link, because a wall of
+  text and links stops visitors before they reach the docs. Use the
+  `crafting-effective-readmes` skill for README work.
 - Give every non-obvious behavior or constraint a one-line reason in its doc
   ("…, because …"), so nobody "fixes" it back. Rejected alternatives and the
   decision history belong in the commit body that introduces the reason; do
@@ -23,7 +29,8 @@
 
 - At session start, read `.claude/NOW.md` if it exists: it holds the current
   state of unfinished work.
-- [README.md](README.md): setup and user workflow.
+- [README.md](README.md): project overview and where to read next.
+- [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md): setup, user workflow and offline checks.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): ownership, state flow and API.
 - [docs/BLE-PROTOCOL.md](docs/BLE-PROTOCOL.md): FFF1/FFF2 contract and macOS read rule.
 - [docs/FIRMWARE.md](docs/FIRMWARE.md): ESP-IDF, OTA, verification and safety.

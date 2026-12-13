@@ -141,6 +141,28 @@ timed locally and can finish even if the browser/backend disconnects. Duration
 expiry enters inactive `stopped` without parking; the next play request homes
 the head before starting. Manual STOP retains explicit parking.
 
+## HTTP and WebSocket interfaces
+
+The main entry points; the feature table above lists the rest.
+
+| Interface | Purpose |
+| --- | --- |
+| `GET /` | React interface |
+| `GET /api/connection` | Current connection and firmware snapshot |
+| `GET /api/connection/events?limit=10` | Recent connection events |
+| `PUT /api/atx` | Explicit `{"state":"on"}` or `{"state":"off"}` request |
+| `POST /api/laboratory/play` | Prepare and start a `devices` batch |
+| `POST /api/laboratory/stop` | Stop and park one FDD |
+| `POST /api/laboratory/stop/all` | Stop and park all FDDs |
+| `GET /api/firmware/ports` | Available CP2102 ports |
+| `POST /api/firmware/usb`, `POST /api/firmware/ota` | Start a firmware job |
+| `WS /ws` | `state` / `laboratory` snapshots and connection actions |
+
+Firmware requests require `{"isolatedHardwareConfirmed":true}`; USB also needs
+`"port":"<selected CP2102 port>"`. Local-origin checks apply to mutating HTTP
+requests and browser WebSockets. See [request and state flow](#request-and-state-flow) and the
+[BLE application protocol](BLE-PROTOCOL.md).
+
 ## Current limits
 
 FDD and LSM Laboratory playback are implemented; HDD and MIDI playback are not.

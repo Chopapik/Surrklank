@@ -134,6 +134,30 @@ Freerouting 2.5.0 CLI build fails on board serialization and is not used.
   (long detours, signals near edges). It has not been reviewed for signal
   integrity or checked with a 1:1 paper print.
 
+## Reading the boards
+
+- **Pin 1** of every ribbon and IDE header is marked with a small triangle ▷ on
+  the silkscreen and a square pad. Headers are shrouded and keyed, so a plug cannot
+  go in rotated; see the [ribbon pinout](../docs/WIRING.md#module-ribbon-16-pin).
+- **IN and OUT**: signals enter a module at its IN ribbon and leave at OUT. The
+  module nearest the mainboard is module 1.
+- **D1–D3 LEDs** on each module blink during the bring-up chain test; the first
+  one that stops blinking shows where the data stops
+  ([chain test](../docs/FIRMWARE.md#bring-up-chain-test)).
+- **Reference names** (R, C, U, RN, J, JP) are the same in the schematic, the
+  silkscreen and the hand-assembly guides, so a part found in one is found in all.
+- The mainboard silkscreen warns **REMOVE JP1 BEFORE USB**: JP1 feeds the ESP32
+  from the ATX standby rail and must be open while USB is connected.
+- Version **v0.1** is the first order. Ideas for the next one are in
+  [hardware/NEXT-REVISIONS.md](NEXT-REVISIONS.md).
+
+Renders of the populated boards are in [docs/img/](../docs/img/): the ESP32-WROOM-32 module, pin sockets, micro-USB socket and
+every chip and connector use KiCad's official 3D models. The DRV8833 breakouts use
+a detailed model of the purchased board, measured from the seller's photos. The
+plain carrier of the ESP32 dev board is a simple box in the measured outer size,
+because no model exists for it, so the renders show its fit, not its exact look. They are rebuilt with
+`python3 hardware/tools/render_boards.py --turntable`.
+
 ## Board family
 
 | Board | Contents |
