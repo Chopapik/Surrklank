@@ -56,14 +56,19 @@ Freerouting 2.5.0 CLI build fails on board serialization and is not used.
 - `render_boards.py [--turntable] [board ...]` writes the README renders
   (`docs/img/<board>-top.png`, `-angle.png`, `-turn.gif`) from the real board
   files with parts fitted. It renders a temporary copy and never edits a board.
-  The ESP32 dev board uses KiCad's official ESP32-WROOM-32, 1×19 socket and
-  micro-USB models on a plain carrier box from `gen_module_models.py`.
-  The DRV8833 breakout is a detailed model of the purchased black board
-  (parts, pads, top and bottom labels, measured from the seller's photos
-  within about 0.3 mm) from `gen_drv8833_model.py`, also attached to its
-  footprint, so KiCad's 3D viewer shows it. Both are VRML (`lib/3d/*.wrl`),
-  because no official model exists for these parts and writing STEP needs a
-  CAD kernel; VRML renders in KiCad but `pcb export step` leaves it out.
+  The two purchased modules have detailed models of the exact boards we
+  bought, written by `gen_drv8833_model.py` and `gen_esp32_model.py` (shared
+  mesh and font code in `vrml3d.py`) and attached to their footprints, so
+  KiCad's 3D viewer shows them too. The DRV8833 breakout was measured from
+  the seller's photos (within about 0.3 mm), the ESP32 dev board from the
+  user's photos (within about 0.5 mm, photos not square to the board); the
+  ESP32 sits on KiCad's official 1×19 socket models and its micro-USB is
+  KiCad's official Molex 47346 model, because a connector somebody already
+  modelled beats a drawn one. Both are VRML
+  (`lib/3d/*.wrl`), because no official model exists for these parts and
+  writing STEP needs a CAD kernel; VRML renders in KiCad but
+  `pcb export step` leaves it out. Footprints in boards generated earlier
+  carry no model; the script attaches it to the temporary copy.
   Needs KiCad 10 and, for GIFs, ffmpeg. The images sit in `docs/img/`,
   not in the git-ignored `fabrication/`, because the README on GitHub shows them.
 - `assembly/surrklank-cables.html` is the hand-written companion page for
@@ -151,11 +156,10 @@ Freerouting 2.5.0 CLI build fails on board serialization and is not used.
 - Version **v0.1** is the first order. Ideas for the next one are in
   [hardware/NEXT-REVISIONS.md](NEXT-REVISIONS.md).
 
-Renders of the populated boards are in [docs/img/](../docs/img/): the ESP32-WROOM-32 module, pin sockets, micro-USB socket and
-every chip and connector use KiCad's official 3D models. The DRV8833 breakouts use
-a detailed model of the purchased board, measured from the seller's photos. The
-plain carrier of the ESP32 dev board is a simple box in the measured outer size,
-because no model exists for it, so the renders show its fit, not its exact look. They are rebuilt with
+Renders of the populated boards are in [docs/img/](../docs/img/): pin sockets and
+every chip and connector on our boards use KiCad's official 3D models; the
+ESP32 dev board (with the official micro-USB model) and the DRV8833 breakouts
+use detailed models of the purchased boards, measured from photos. They are rebuilt with
 `python3 hardware/tools/render_boards.py --turntable`.
 
 ## Board family

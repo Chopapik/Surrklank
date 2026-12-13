@@ -3,8 +3,8 @@
 
 For every board it copies the .kicad_pcb to a temporary directory, attaches the
 models from hardware/lib/3d to footprints that carry no model (the ESP32 dev
-board; the DRV8833 breakout on boards generated before its footprint got the
-model), points `${KIPRJMOD}/../lib/3d` at that folder, because the copy has no
+board and the DRV8833 breakout on boards generated before their footprints got
+the models), points `${KIPRJMOD}/../lib/3d` at that folder, because the copy has no
 project directory, and runs `kicad-cli pcb render`. The board files are never
 modified.
 
@@ -12,7 +12,7 @@ Usage: render_boards.py [--turntable] [board ...]
   default   <board>-top.png (straight down) and <board>-angle.png (3/4 view)
   --turntable   also <board>-turn.gif, one slow turn around the vertical axis
 Requires kicad-cli (KiCad 10) and, for --turntable, ffmpeg. Run
-gen_module_models.py and gen_drv8833_model.py first if hardware/lib/3d is missing.
+gen_esp32_model.py and gen_drv8833_model.py first if hardware/lib/3d is missing.
 """
 import os
 import re
@@ -28,19 +28,16 @@ MODELS = HARDWARE / "lib" / "3d"
 BOARDS = ["mainboard", "fdd-module", "actuator-module", "panel"]
 K3D = "${KICAD10_3DMODEL_DIR}"
 SOCKET = K3D + "/Connector_PinSocket_2.54mm.3dshapes/PinSocket_1x19_P2.54mm_Vertical.step"
-WROOM = K3D + "/RF_Module.3dshapes/ESP32-WROOM-32.step"
 MICRO_USB = K3D + "/Connector_USB.3dshapes/USB_Micro-B_Molex_47346-0001.step"
 # footprint name -> list of (model path, offset x y z in mm, rotate z in degrees, scale).
-# The dev board is two official 1x19 sockets, the official ESP32-WROOM-32 module and
-# a micro-USB connector on a plain carrier box from gen_module_models.py; the DRV8833
-# breakout is the detailed model from gen_drv8833_model.py (no official models exist).
+# Used only for footprints that carry no model yet (boards generated before the
+# footprints got theirs); the same models are in the footprint library.
 ATTACH = {
     "ESP32_DevKitC_38_W24.85mm": [
-        (str(MODELS / "esp32-devkitc-38-carrier.wrl"), (0, 0, 0), 0, 0.3937),
+        (str(MODELS / "esp32-devkitc-38.wrl"), (0, 0, 0), 0, 0.3937),
         (SOCKET, (0, 0, 0), 0, 1),
         (SOCKET, (24.85, 0, 0), 0, 1),
-        (WROOM, (12.7, 8.2, 10.1), 0, 1),
-        (MICRO_USB, (12.7, 50.5, 10.1), 0, 1),
+        (MICRO_USB, (12.425, 46.8, 12.6), 0, 1),   # USB_AT in gen_esp32_model.py
     ],
     "DRV8833_Module_2x6_W15.24mm": [(str(MODELS / "drv8833-module.wrl"), (0, 0, 0), 0, 0.3937)],
 }
