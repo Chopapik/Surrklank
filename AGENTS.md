@@ -29,6 +29,7 @@
 
 - At session start, read `.claude/NOW.md` if it exists: it holds the current
   state of unfinished work.
+- [TODO.md](TODO.md): the backlog, tasks for later.
 - [README.md](README.md): project overview and where to read next.
 - [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md): setup, user workflow and offline checks.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): ownership, state flow and API.
