@@ -22,7 +22,7 @@ WebSocket boundaries. The composition root remains `backend/Program.cs`.
 | `DrivesService` | Send `FDD SELECT` for `PUT /api/drives/select` (`{"device":2,"line":"DS0"}`) |
 | `DiagnosticsService` | Send `BUS TEST ON/OFF` for `POST /api/bus-test` (`{"enabled":true}`); the UI switch lives in the service section |
 | `ServiceBenchService` | Service mode: `PUT /api/service` (`{"enabled":true}`), `POST /api/service/fdd`, `/step`, `/actuator/eep`, `/actuator/bridge`, `/led-test`, `/led-set`, `/line`, `/stop`; one short reservation per command; reads `SVC INFO` every 500 ms while the mode is on and publishes it as `service` in the `state` message |
-| `LsmService` | LSM Laboratory: `POST /api/lsm/play` (`{"motors":[1,3],"frequency_hz":220,"duration_ms":2000}`), `/stop` (`{"motor":1}`), `/stop/all`; one short reservation per command; reads `LSM INFO` once per BLE session and every 500 ms while a motor plays, published as `lsm` in the `state` message (null on firmware without LSM) |
+| `LsmService` | LSM Laboratory: `POST /api/lsm/play` (`{"motors":[1,3],"frequency_hz":220,"duration_ms":2000}`), `/stop` (`{"motor":1}`), `/stop/all`, `PUT /api/lsm/drive` (`{"drive":"wave"}` or `"full"`); one short reservation per command; reads `LSM INFO` once per BLE session and every 500 ms while a motor plays, and `LSM DRIVE` once per session and after a change, published as `lsm` (with `drive`) in the `state` message (null on firmware without LSM) |
 | `HddService` | HDD Laboratory: `POST /api/hdd/play` (`{"drives":[1,3],"frequency_hz":110,"duration_ms":2000}`), `/hit` (`{"drives":[1],"push_ms":[10,…]}`, eight strengths), `/beat` (`{"bpm":120,"bars":4,"pattern":["x...x...x...x...",…],"push_ms":[10,…]}`, eight 16-step strings), `/stop` (`{"drive":1}`), `/stop/all`, `PUT /api/hdd/direction` (`{"drive":1,"reversed":true}`); one short reservation per request; reads `HDD INFO` once per BLE session and every 500 ms while a drive is active, published as `hdd` in the `state` message (null on firmware without HDD) |
 | `LaboratoryService` | Validate stop requests and exchange Laboratory commands |
 | `PlayLaboratoryBatchUseCase` | Validate, prepare, await readiness and commit an FDD batch |
@@ -52,9 +52,9 @@ HTTP acceptance never invents a playing or parked state. A closed browser
 socket invalidates Laboratory state, TRACK0 and estimated position immediately.
 
 The frontend has one main presentation component, `App.tsx`, plus section
-components for LSM Laboratory, HDD Laboratory and service mode
-(`features/lsm/LsmSection.tsx`, `features/hdd/HddSection.tsx`,
-`features/service/ServiceSection.tsx`), with behavior in feature hooks and
+components for LSM Laboratory, HDD Laboratory, advanced settings (LSM coil
+drive) and service mode (`features/lsm/LsmSection.tsx`, `features/hdd/HddSection.tsx`,
+`features/settings/AdvancedSettingsSection.tsx`, `features/service/ServiceSection.tsx`), with behavior in feature hooks and
 stores and HTTP operations in each feature's `.api.ts` module.
 `useDeviceControls` coordinates availability and labels across connection, ATX
 and firmware features. Shared

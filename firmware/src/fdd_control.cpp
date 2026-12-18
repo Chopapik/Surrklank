@@ -24,6 +24,8 @@ namespace {
 fdd::Engine engine;
 service::Bench bench;
 lsm::Engine lsm_engine;
+// Stored LSM DRIVE setting, applied to every LSM tone that starts.
+lsm::Drive lsm_drive = lsm::Drive::wave;
 hdd::Engine hdd_engine;
 leds::Boards led_boards;
 std::atomic<uint32_t> last_fdd_inputs{0};
@@ -423,6 +425,7 @@ esp_err_t laboratory::init() {
     boot_id = esp_random();
     drive_settings::load(engine.select);
     hdd_engine.reversed = drive_settings::load_hdd_reversed();
+    lsm_drive = drive_settings::load_lsm_drive();
     configure_bus();
     mutex = xSemaphoreCreateMutex();
     if (!mutex)
@@ -664,18 +667,32 @@ void laboratory::lsm_command(const char *text, char *reply, size_t capacity) {
         xSemaphoreGive(mutex);
         return;
     }
-    // Optional drive token: WAVE (default) or FULL (two-coil listening experiment).
     char drive_name[5] = {};
-    const int fields = sscanf(text, "LSM PLAY %u %u %u %4s %c", &mask, &rate, &duration, drive_name, &end);
-    const bool drive_ok = fields == 3 || (fields == 4 && (!strcmp(drive_name, "WAVE") || !strcmp(drive_name, "FULL")));
-    const lsm::Drive drive = !strcmp(drive_name, "FULL") ? lsm::Drive::full : lsm::Drive::wave;
-    if (drive_ok && mask >= 1 && mask < (1u << lsm::count)) {
+    if (!strcmp(text, "LSM DRIVE")) {
+        snprintf(reply, capacity, "LSM DRIVE %s", lsm_drive == lsm::Drive::full ? "FULL" : "WAVE");
+        xSemaphoreGive(mutex);
+        return;
+    }
+    if (sscanf(text, "LSM DRIVE %4s %c", drive_name, &end) == 1 &&
+        (!strcmp(drive_name, "WAVE") || !strcmp(drive_name, "FULL"))) {
+        const lsm::Drive drive = drive_name[0] == 'F' ? lsm::Drive::full : lsm::Drive::wave;
+        // Nothing may move: the flash write holds the mutex and stalls motion.
+        if (engine.busy() || engine.pending || lsm_engine.active() || hdd_engine.active())
+            refusal = "ERR LSM ACTIVE";
+        else if (drive_settings::store_lsm_drive(drive) != ESP_OK)
+            refusal = "ERR LSM STORAGE";
+        else {
+            lsm_drive = drive;
+            ok = true;
+        }
+    } else if (sscanf(text, "LSM PLAY %u %u %u %c", &mask, &rate, &duration, &end) == 3 && mask >= 1 &&
+        mask < (1u << lsm::count)) {
         if (!powered || bench.active || bus_test)
             refusal = "ERR LSM BUSY";
         else if (actuator_fault_mask < 0 || (lsm::faulted(actuator_fault_mask) & mask))
             refusal = "ERR LSM FAULT"; // ULT LOW: driver fault, or no actuator module answering
         else
-            ok = lsm_engine.start(lsm::Mask(mask), rate, duration, actuator_fault_mask, esp_timer_get_time(), drive);
+            ok = lsm_engine.start(lsm::Mask(mask), rate, duration, actuator_fault_mask, esp_timer_get_time(), lsm_drive);
     } else if (sscanf(text, "LSM STOP %u %c", &motor, &end) == 1 && motor >= 1 && motor <= unsigned(lsm::count)) {
         lsm_engine.stop(int(motor));
         ok = true;

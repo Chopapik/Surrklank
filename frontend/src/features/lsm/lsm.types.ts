@@ -9,7 +9,11 @@ export const lsmMotorSchema = z.object({
   elapsed_ms: z.number(),
   steps: z.number(),
 });
-export const lsmSnapshotSchema = z.object({ lsm: z.array(lsmMotorSchema) });
+// drive: stored coil drive from LSM DRIVE, null on firmware without it.
+export const lsmSnapshotSchema = z.object({
+  lsm: z.array(lsmMotorSchema),
+  drive: z.enum(['wave', 'full']).nullable().optional().default(null),
+});
 export type LsmSnapshot = z.infer<typeof lsmSnapshotSchema>;
 export type LsmMotor = z.infer<typeof lsmMotorSchema>;
 

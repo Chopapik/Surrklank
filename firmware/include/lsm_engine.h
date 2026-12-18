@@ -21,10 +21,10 @@ constexpr int64_t wake_us = 1000;
 using Mask = uint8_t;
 
 enum class Phase : uint8_t { idle, playing, stopped, error };
-// Coil drive of a tone: wave (one bridge at a time) or full (both bridges,
-// two-phase full step, as the archived electromechanical-midi Sled did).
-// Full is a listening experiment: it doubles coil dissipation and DRV8833
-// modules have no current limit, so wave stays the default.
+// Coil drive of a tone, from the stored LSM DRIVE setting: wave (one bridge at
+// a time) or full (both bridges, two-phase full step, as the archived
+// electromechanical-midi Sled did). Full doubles coil dissipation and DRV8833
+// modules have no current limit, so wave is the default.
 enum class Drive : uint8_t { wave, full };
 enum class Error : uint8_t { none, fault, power_lost };
 
