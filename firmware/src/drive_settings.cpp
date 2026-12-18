@@ -4,6 +4,7 @@
 namespace {
 constexpr const char *storage = "surrklank";
 constexpr const char *select_key = "select";
+constexpr const char *hdd_reversed_key = "hdd_reversed";
 } // namespace
 
 void drive_settings::load(fdd::Line (&lines)[fdd::count]) {
@@ -32,6 +33,29 @@ esp_err_t drive_settings::store(const fdd::Line (&lines)[fdd::count]) {
     if (error != ESP_OK)
         return error;
     error = nvs_set_blob(handle, select_key, stored, sizeof(stored));
+    if (error == ESP_OK)
+        error = nvs_commit(handle);
+    nvs_close(handle);
+    return error;
+}
+
+hdd::Mask drive_settings::load_hdd_reversed() {
+    nvs_handle_t handle;
+    if (nvs_open(storage, NVS_READONLY, &handle) != ESP_OK)
+        return 0;
+    uint8_t stored = 0;
+    if (nvs_get_u8(handle, hdd_reversed_key, &stored) != ESP_OK)
+        stored = 0;
+    nvs_close(handle);
+    return stored;
+}
+
+esp_err_t drive_settings::store_hdd_reversed(hdd::Mask reversed) {
+    nvs_handle_t handle;
+    esp_err_t error = nvs_open(storage, NVS_READWRITE, &handle);
+    if (error != ESP_OK)
+        return error;
+    error = nvs_set_u8(handle, hdd_reversed_key, reversed);
     if (error == ESP_OK)
         error = nvs_commit(handle);
     nvs_close(handle);

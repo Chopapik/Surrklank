@@ -5,12 +5,10 @@
 // Running-LED boards (docs/WIRING.md#running-led-boards): two 74HC595
 // at the end of the actuator branch, after the last actuator module. The LSM
 // board's four green LEDs show LSM1-4 (actuator::lsm_slot). The HDD board's
-// eight red LEDs (HDD1-8, one per future HDD bridge) light only in the LED
-// test and SVC LEDSET, because no slot has an HDD role yet and a spare bridge
-// may end up driving a stepper or a solenoid instead. Platform
+// eight red LEDs show HDD1-8, one per bridge (actuator::hdd_slot). Platform
 // independent so host tests exercise the same code as the ESP32.
 namespace leds {
-constexpr int hdd_count = 8, lsm_count = 4;
+constexpr int hdd_count = actuator::hdd_count, lsm_count = 4;
 constexpr int count = hdd_count + lsm_count;
 // Frame bits after the module bits: HDD board QA-QH (bits 0-7 = HDD1-8), then
 // LSM board QA-QH (bits 8-11 = LSM1-4; QE-QH unused).
@@ -36,9 +34,10 @@ class Boards {
     // Ends the test and forgets every hold (power loss or a new bus).
     void reset();
     // LED bits for the actuator module frame (actuator::bit order) at
-    // `now`. An LSM LED is lit while either bridge of its slot drives (IN1 XOR
+    // `now`. An HDD LED is lit while its bridge pushes (IN1 XOR IN2, or IN3 XOR
+    // IN4) and for hold_us after; braking does not light it. An LSM LED is lit while either bridge of its slot drives (IN1 XOR
     // IN2 or IN3 XOR IN4), because wave drive alternates them, and for hold_us
-    // after. HDD LEDs stay off outside the test.
+    // after.
     uint16_t update(const actuator::Frame &module_frame, int64_t now);
 
   private:

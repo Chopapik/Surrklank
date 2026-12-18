@@ -274,7 +274,20 @@ reads as faults on its own and every later module. A module missing further
 down the chain is not detected: the previous module's 10 kΩ pull-up on its
 chained Q165 (RN2) shifts in HIGH, which reads as "no fault". ULT reports over-current and
 over-temperature, not an open or missing coil. Service mode and LSM tones put
-a faulted slot to sleep; otherwise every DRV8833 is asleep anyway.
+a faulted slot to sleep; otherwise every DRV8833 is asleep anyway. The LSM and
+HDD Laboratories ignore ULT for 5 ms after they wake a slot
+(`actuator::ult_blank_us`), because a 40-minute test (2026-12-18) read ULT LOW
+within 1 ms of the wake on slots of all three modules (LSM up to 14 of 20
+plays, HDD hits 1–3 of 30) while the same slots stayed clean once awake in
+service mode. Related TI drivers hold nFAULT LOW while waking; the DRV8833
+datasheet (SLVSAR1E) does not say, and no scope trace exists. It gives tWAKE up
+to 1 ms and holds nFAULT LOW for tOCP (1.35 ms) per over-current trip, so a
+short over-current at the first coil would look the same; 5 ms covers both. The DRV8833 still shuts its
+bridges down by itself on over-current or heat inside the window. With this
+window and the LSM wake order below, a 10-minute rerun (image `ee00bf03…`,
+2026-12-18) had no fault in 100 LSM plays, 200 HDD hits and 3 minutes with every
+slot awake, and LSM and HDD played clean by ear in later user tests.
+Service mode keeps reacting to every ULT read.
 Whether ULT can report a fault while EEP holds the driver asleep is not
 verified.
 
@@ -360,7 +373,7 @@ task, which owns the frames, GPIO and mutex. Commands are in
   "forward" buttons set DIR before each train, because an unchecked DIR
   silently meant "outward" and read as "no direction" during bring-up.
 - Actuators: per slot EEP and per bridge coast/forward/reverse/brake, slots
-  1–12 over the whole [chain map](WIRING.md#actuator-chain-map), spare slots
+  1–12 over the whole [chain map](WIRING.md#actuator-chain-map), HDD and LSM slots
   (a DRV8833 without an instrument) included, because service mode is where
   they are tried before they get a role; a reserved slot (no DRV8833) is refused with `ERR SVC INVALID` and shown as reserved in
   the UI (`installed` mask in `SVC INFO`). Forward
@@ -379,8 +392,8 @@ task, which owns the frames, GPIO and mutex. Commands are in
   [chain map](WIRING.md#actuator-chain-map): `actuator::modules` (3) sets the
   slot count, the ULT read and where the LED boards' bits start, because a
   counted but missing module, or a missing count, would shift bits into the
-  wrong register; `slot_use` marks each slot reserved, spare or LSM
-  and `lsm_slot` says which slot drives which LSM. Change it and rebuild when drivers or modules move.
+  wrong register; `slot_use` marks each slot reserved, HDD or LSM,
+  and `hdd_slot` and `lsm_slot` say which slot drives which instrument. Change it and rebuild when drivers or modules move.
 - LED test (`SVC LEDTEST 1`): a running light over the
   [LED boards](WIRING.md#running-led-boards), HDD1–8 then LSM1–4,
   250 ms each; `SVC LEDTEST 2` lights every LED and `3` blinks them all
@@ -397,8 +410,7 @@ task, which owns the frames, GPIO and mutex. Commands are in
   (`led_boards.cpp`, host test `tests/test_led_boards.py`): a bridge LED lights
   while IN1 XOR IN2 (or IN3 XOR IN4) and 50 ms after, so short pulses stay
   visible; an LSM LED while either bridge of its slot drives, because wave
-  drive alternates them. HDD LEDs follow no bridge and light only in the
-  test, because no slot has an HDD role yet.
+  drive alternates them. Each HDD LED follows its own bridge.
 - Raw inputs: the backend reads `SVC INFO` every 500 ms while the mode is on
   instead of a new FFF2 event, because 24 idle Laboratory notifications per
   second already lose frames.
@@ -413,8 +425,8 @@ the LED boards themselves are not tested yet.
 
 `lsm_engine.cpp` plays the optical-drive steppers (LSM 1–4) on the slots of
 `actuator::lsm_slot`: LSM 1–4 on actuator module 3 M1–M4
-([chain map](WIRING.md#actuator-chain-map)); the spare slots of modules 1–2
-are never driven by Laboratory; host test
+([chain map](WIRING.md#actuator-chain-map)); modules 1–2 belong to
+the [HDD Laboratory](#hdd-laboratory); host test
 `tests/test_lsm_engine.py`. Commands are `LSM PLAY/STOP/STOPALL/INFO` in
 [BLE-PROTOCOL.md](BLE-PROTOCOL.md#fff1-commands-and-replies). It is separate from
 FDD batches: no preparation or COMMIT, and FDD drives and LSM motors may play
@@ -436,8 +448,10 @@ at the same time.
 - Wave drive: one bridge at a time, A+, B+, A−, B−, on an absolute cadence, because DRV8833 modules have no current limit and wave
   drive halves coil dissipation of two-phase drive; a bare motor needs no
   torque. Coil heating at 5 V over a 60 s tone is not measured.
-- EEP rises with the first coil and the first step follows 1 ms later, the
-  DRV8833 wake time. Duration expiry, `LSM STOP`, the panel STOP button, a ULT
+- EEP rises first with every IN LOW; the first coil follows after the 1 ms
+  DRV8833 wake time and the first step one period later, because energizing a
+  coil during the wake made the wake ULT glitch above far more frequent (LSM
+  faults 25–70 % of plays, HDD hits, which push after the wake, 3–10 %). Duration expiry, `LSM STOP`, the panel STOP button, a ULT
   fault (state `error`, `fault`) and bus loss (`power_lost`) put the slot to
   sleep with every IN LOW. Late work starts a fresh period instead of a burst.
 - Each step change rewrites the 128-bit actuator frame (about 0.3 ms with the
@@ -456,6 +470,68 @@ service-mode refusals, latched frames, INFO size). LSM motors played on actuator
 module 1 under the earlier one-module map (user report, 2026-12-06); on module 3
 they are not tested yet, and pitch after the two-step change and coil heating
 are not measured.
+
+## HDD Laboratory
+
+`hdd_engine.cpp` plays the head voice coils of eight hard drives on the slots
+of `actuator::hdd_slot`, one DRV8833 bridge each
+([chain map](WIRING.md#actuator-chain-map)); host test
+`tests/test_hdd_engine.py`. Commands are `HDD …` in
+[BLE-PROTOCOL.md](BLE-PROTOCOL.md#fff1-commands-and-replies). Nothing in this
+section is measured yet. User observations (2026-12-18): arms move with a
+700 ms push (a stiff rubber only ticks, a loose one lets the arm run to the far
+stop), and hits and beats play without faults. Pitch, loudness, the soft
+landing and coil heating are still design assumptions.
+
+- The coil only pushes the arm away from its parking stop. A rubber band pulls
+  it back whenever the coil lets go, so the arm parks by itself on STOP, a
+  fault or power loss. There is no position sensor, and without the rubber
+  the arm would drift during a tone with nothing to hold or park it.
+- **Coil direction** (`HDD DIR`) is set per drive, because the coil wires may
+  be crimped either way round: normal pushes with the bridge forward, reversed
+  with it in reverse. `drive_settings.cpp` keeps it in NVS (key
+  `hdd_reversed`) and stores it before it takes effect. It is refused while any
+  FDD, LSM or HDD is active, because the flash write stalls the motion task.
+  Service mode ignores it and drives the raw bridge.
+- **Tone** (`HDD PLAY`, 1–500 Hz, up to 60 s): one push per period, then coast.
+  The arm should be too slow to fall all the way between pushes; very low notes
+  may still knock.
+- **A tone lands softly**, because the thud of the rubber is wanted only in
+  rhythm. Pushes shrink over the last 200 ms (half of a tone shorter than
+  400 ms), then the bridge brakes for 300 ms: the shorted coil slows the falling
+  arm without supply current. STOP does the same from that moment. ATX OFF
+  and a driver fault cannot, so they may thud.
+- **Hit** (`HDD HIT`): one push, then the bridge coasts without braking and the
+  rubber slams the arm into its stop. Push time per drive (`HDD PUSH`, 1–2000 ms,
+  10 ms after a restart, not stored) sets the loudness; it is time, not a
+  measured distance, so drives differ and a long push may reach the far stop.
+- **Beat** (`HDD BEAT`, 1–999 BPM, 1–999 bars of 16 steps): timed on the ESP32,
+  because BLE delays would make the rhythm uneven. Steps lie on an absolute
+  grid, so rounding does not drift, and late steps are skipped, not played as
+  a burst. The beat ends by itself, also without a client. The page offers
+  style presets (rock, boom bap, march, shifted accents) that fill the grid
+  and BPM in the browser only; they use HDD 1–4, because module 2 (HDD 5–8)
+  still has an intermittent ULT fault.
+- Coil heat limits: the DRV8833 modules have no current limit and the coil
+  resistance is not measured. A tone pushes for at most half a period and
+  5 ms. After a hit the coil rests as long as it was pushed: an earlier `HDD HIT`
+  is refused and an earlier beat step is skipped, so the coil is on at most
+  half the time. The input ranges are wide on purpose, because the useful push
+  lengths are found by testing; 2000 ms equals the service-mode bridge limit,
+  so one command cannot leave a coil on for good. Nothing limits the total heat
+  of a long beat or of repeated tones and hits: feel the coil during tests.
+- A drive does one thing at a time: a hit or beat on a drive that plays a tone,
+  and a tone on a beat drive, reply `ERR HDD BUSY`. A new beat replaces the old.
+- Each coil change rewrites the actuator frame (about 0.3 ms), so independent
+  tones may add up to 500 Hz (`ERR HDD LOAD` above), about 30 % of CPU1 by
+  estimate. Drives started together share their edges and count once. LSM load
+  is not part of this limit.
+- Starts need a live bus, no service mode, no BUS TEST and no ULT fault on the
+  chosen slots; `SVC ON` is refused while a drive is active. One fault stops both
+  HDDs of a slot; ULT is ignored for 5 ms after a drive wakes its slot (see the
+  ULT read), but not for the other drive if it was already awake. The panel STOP button stops every HDD.
+- `HDD INFO` returns one list per field, because eight objects would not fit the
+  512-byte reply; the backend reads it every 500 ms while a drive is active.
 
 ## Remote panel
 

@@ -6,6 +6,7 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "esp_rom_sys.h"
+#include "hdd_engine.h"
 #include "laboratory_timing.h"
 #include "led_boards.h"
 #include "lsm_engine.h"
@@ -14,6 +15,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <atomic>
@@ -22,6 +24,7 @@ namespace {
 fdd::Engine engine;
 service::Bench bench;
 lsm::Engine lsm_engine;
+hdd::Engine hdd_engine;
 leds::Boards led_boards;
 std::atomic<uint32_t> last_fdd_inputs{0};
 laboratory::EventHistory history;
@@ -130,7 +133,7 @@ void configure_bus() {
     ESP_ERROR_CHECK(gpio_config(&config));
 }
 // All-zero IN and EEP keep every DRV8833 asleep and coasting, and LED board
-// outputs dark, until service mode or an LSM tone writes its own frame.
+// outputs dark, until service mode, an LSM or an HDD writes its own frame.
 void clear_actuators() {
     gpio_set_level(dvd_data, 0);
     for (int i = 0; i < actuator_clear_bits; ++i) {
@@ -293,12 +296,15 @@ void worker(void *) {
             actuator_fault_mask = -1;
             engine.power_lost(now);
             lsm_engine.power_lost();
+            hdd_engine.power_lost();
             lsm_engine.dirty = false; // the next live bus starts from the cleared frame
             end_led_test();
         }
         if (powered) {
-            const int64_t fdd_target = engine.next_step(), lsm_target = lsm_engine.next_step();
-            const int64_t target = fdd_target < lsm_target ? fdd_target : lsm_target;
+            int64_t target = engine.next_step();
+            for (int64_t other : {lsm_engine.next_step(), hdd_engine.next_step()})
+                if (other < target)
+                    target = other;
             if (target - esp_timer_get_time() <= precise_window_us)
                 for (int64_t wait; (wait = target - esp_timer_get_time()) > 0;)
                     esp_rom_delay_us(static_cast<uint32_t>(wait));
@@ -339,13 +345,16 @@ void worker(void *) {
                     probe_edges(low, previous, high);
                 }
             }
-            // After the FDD frames, so LSM tones leave FDD timing unchanged. Service
-            // mode and LSM tones exclude each other (SVC ON and LSM PLAY refuse);
+            // After the FDD frames, so LSM and HDD leave FDD timing unchanged. Service
+            // mode excludes both (SVC ON, LSM PLAY and the HDD starts refuse);
             // the LED test keeps every slot asleep.
             const int64_t lsm_now = esp_timer_get_time();
             lsm_engine.tick(lsm_now, actuator_fault_mask);
+            hdd_engine.tick(lsm_now, actuator_fault_mask);
             const actuator::Frame modules =
-                led_boards.test ? actuator::Frame{} : bench.active ? bench.actuator_frame() : lsm_engine.frame();
+                led_boards.test ? actuator::Frame{}
+                : bench.active  ? bench.actuator_frame()
+                                : lsm_engine.frame() | hdd_engine.frame();
             const actuator::Frame frame = leds::with_leds(modules, led_boards.update(modules, lsm_now));
             if (!line_hold && (actuator_stale || frame != actuator_written)) {
                 write_actuators(frame);
@@ -413,6 +422,7 @@ void report_worker(void *) {
 esp_err_t laboratory::init() {
     boot_id = esp_random();
     drive_settings::load(engine.select);
+    hdd_engine.reversed = drive_settings::load_hdd_reversed();
     configure_bus();
     mutex = xSemaphoreCreateMutex();
     if (!mutex)
@@ -520,7 +530,7 @@ void laboratory::service_command(const char *text, char *reply, size_t capacity)
         // Entering never stops motion silently: it is refused while a drive is active.
         if (!powered)
             refusal = "ERR SVC BUS OFF";
-        else if (engine.busy() || engine.pending || lsm_engine.active())
+        else if (engine.busy() || engine.pending || lsm_engine.active() || hdd_engine.active())
             refusal = "ERR SVC BUSY";
         else {
             if (!bench.active)
@@ -670,6 +680,85 @@ void laboratory::lsm_command(const char *text, char *reply, size_t capacity) {
         ok = true;
     }
     snprintf(reply, capacity, "%s", ok ? "LSM OK" : refusal);
+    xSemaphoreGive(mutex);
+}
+void laboratory::hdd_command(const char *text, char *reply, size_t capacity) {
+    unsigned mask = 0, rate = 0, duration = 0, drive = 0, bpm = 0, bars = 0;
+    unsigned push[hdd::count] = {};
+    char end = 0, digits[hdd::count * 4 + 1] = {}, direction[4] = {};
+    static_assert(hdd::count == 8, "HDD PUSH and HDD BEAT carry eight drives");
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    if (!strcmp(text, "HDD INFO")) {
+        // One array per field: eight objects would not fit the 512-byte reply.
+        size_t used = 0;
+        const auto list = [&](const char *key, auto &&item) {
+            used += snprintf(reply + used, used < capacity ? capacity - used : 0, "%s\"%s\":[", used ? "," : "{", key);
+            for (int i = 0; i < hdd::count && used < capacity; ++i) {
+                if (i)
+                    used += snprintf(reply + used, capacity - used, ",");
+                if (used < capacity)
+                    used += item(i, reply + used, capacity - used);
+            }
+            if (used < capacity)
+                used += snprintf(reply + used, capacity - used, "]");
+        };
+        const auto &d = hdd_engine.drives;
+        list("state", [&](int i, char *at, size_t room) { return snprintf(at, room, "\"%s\"", hdd::name(d[i].phase)); });
+        list("frequency_hz", [&](int i, char *at, size_t room) { return snprintf(at, room, "%.3f", d[i].rate / 1000.0); });
+        list("duration_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%lu", (unsigned long)d[i].duration); });
+        list("elapsed_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%lu", (unsigned long)d[i].elapsed); });
+        list("push_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%u", hdd_engine.push_ms[i]); });
+        const auto &beat = hdd_engine.beat;
+        if (used < capacity)
+            snprintf(reply + used, capacity - used, ",\"reversed\":%u,\"beat\":{\"active\":%s,\"bpm\":%lu,\"bars\":%lu,\"step\":%lu}}",
+                     hdd_engine.reversed,
+                     beat.active ? "true" : "false", (unsigned long)beat.bpm, (unsigned long)beat.bars,
+                     (unsigned long)beat.step);
+        xSemaphoreGive(mutex);
+        return;
+    }
+    const int64_t now = esp_timer_get_time();
+    const bool ready = powered && !bench.active && !bus_test;
+    const int faults = actuator_fault_mask;
+    const char *answer = hdd::reply(hdd::Result::invalid);
+    if (sscanf(text, "HDD PUSH %u,%u,%u,%u,%u,%u,%u,%u %c", &push[0], &push[1], &push[2], &push[3], &push[4], &push[5],
+               &push[6], &push[7], &end) == 8)
+        answer = hdd::reply(hdd_engine.set_push(push));
+    else if (sscanf(text, "HDD PLAY %u %u %u %c", &mask, &rate, &duration, &end) == 3 && mask < (1u << hdd::count))
+        answer = ready ? hdd::reply(hdd_engine.play(hdd::Mask(mask), rate, duration, faults, now)) : "ERR HDD BUS";
+    else if (sscanf(text, "HDD HIT %u %c", &mask, &end) == 1 && mask < (1u << hdd::count))
+        answer = ready ? hdd::reply(hdd_engine.hit(hdd::Mask(mask), faults, now)) : "ERR HDD BUS";
+    else if (sscanf(text, "HDD BEAT %u %u %32[0-9A-F] %c", &bpm, &bars, digits, &end) == 3 &&
+             strlen(digits) == sizeof(digits) - 1) {
+        // Four hex digits per drive, HDD 1 first; the highest bit is step 1.
+        uint16_t pattern[hdd::count];
+        for (int i = 0; i < hdd::count; ++i) {
+            char part[5] = {};
+            memcpy(part, digits + i * 4, 4);
+            pattern[i] = uint16_t(strtoul(part, nullptr, 16));
+        }
+        answer = ready ? hdd::reply(hdd_engine.start_beat(bpm, bars, pattern, faults, now)) : "ERR HDD BUS";
+    } else if (sscanf(text, "HDD DIR %u %3s %c", &drive, direction, &end) == 2 && drive >= 1 &&
+               drive <= unsigned(hdd::count) && (!strcmp(direction, "FWD") || !strcmp(direction, "REV"))) {
+        const hdd::Mask bit = hdd::Mask(1u << (drive - 1));
+        const hdd::Mask reversed = hdd::Mask(direction[0] == 'R' ? hdd_engine.reversed | bit : hdd_engine.reversed & ~bit);
+        // Nothing may move: the flash write holds the mutex and stalls motion.
+        if (engine.busy() || engine.pending || lsm_engine.active() || hdd_engine.active())
+            answer = "ERR HDD ACTIVE";
+        else if (drive_settings::store_hdd_reversed(reversed) != ESP_OK)
+            answer = "ERR HDD STORAGE";
+        else {
+            hdd_engine.reversed = reversed;
+            answer = "HDD OK";
+        }
+    } else if (sscanf(text, "HDD STOP %u %c", &drive, &end) == 1 && drive >= 1 && drive <= unsigned(hdd::count)) {
+        hdd_engine.stop(int(drive), now);
+        answer = "HDD OK";
+    } else if (!strcmp(text, "HDD STOPALL")) {
+        hdd_engine.stop_all(now);
+        answer = "HDD OK";
+    }
+    snprintf(reply, capacity, "%s", answer);
     xSemaphoreGive(mutex);
 }
 bool laboratory::service_active() {

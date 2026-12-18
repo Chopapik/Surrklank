@@ -30,6 +30,13 @@ The backend serializes native exchanges through a device reservation; see
 | `LSM PLAY <mask> <mHz> <ms>` | Start [LSM](FIRMWARE.md#lsm-laboratory) motors together (bit 0 = LSM 1 … bit 3 = LSM 4, on the slots of the [chain map](WIRING.md#actuator-chain-map), pitch 1000–300000 mHz = two steps per period, 1–60000 ms); `LSM OK`, `ERR LSM BUSY` (bus not live, service mode, BUS TEST), `ERR LSM FAULT` (ULT LOW on a chosen slot), `ERR LSM INVALID`; the LSM LED lights while its motor plays |
 | `LSM STOP <1-4>`, `LSM STOPALL` | Put one/all LSM slots to sleep; `LSM OK` |
 | `LSM INFO` | JSON `{"lsm":[…]}`, four entries with `state` (idle, playing, stopped, error), `error` (none, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `steps` |
+| `HDD PLAY <mask> <mHz> <ms>` | Start one tone on [HDD](FIRMWARE.md#hdd-laboratory) coils together (bit 0 = HDD 1 … bit 7 = HDD 8, 1000–500000 mHz, 1–60000 ms) |
+| `HDD PUSH <ms>,…` | Hit strength of HDD 1–8: eight push times of 1–2000 ms, kept until restart |
+| `HDD HIT <mask>` | One hit on each chosen drive |
+| `HDD BEAT <bpm> <bars> <32 hex>` | Play a 16-step pattern: 1–999 BPM, 1–999 bars, four uppercase hex digits per drive, HDD 1 first, highest bit = step 1, `0000` = drive not used |
+| `HDD DIR <1-8> <FWD\|REV>` | Store and apply one drive's push direction, also without a live bus; `ERR HDD ACTIVE` while any instrument is active, `ERR HDD STORAGE` when NVS fails |
+| `HDD STOP <1-8>`, `HDD STOPALL` | Land a tone softly, end a hit or beat drive at once |
+| `HDD INFO` | JSON lists for HDD 1–8: `state` (idle, playing, landing, beat, hit, stopped, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `push_ms`; `reversed` (bit mask, bit 0 = HDD 1) and `beat` with `active`, `bpm`, `bars`, `step` (steps started) |
 | `FDD SELECT <1-12> <DS0\|DS1\|DS2>` | Store and apply one drive's select line; echoes the command, `ERR FDD BUSY` while a drive is active or a batch is pending, `ERR FDD STORAGE` when NVS fails, `ERR FDD INVALID` |
 | `PING <digits>` | Matching `PONG <digits>`; initiated manually |
 | `CONFIRM` | Confirm a trial image; `VALID` on success |
@@ -44,7 +51,11 @@ The backend serializes native exchanges through a device reservation; see
 
 SVC commands other than `SVC INFO` reply `SVC OK` on success; outside service
 mode the output commands reply `ERR SVC OFF`, and a malformed or out-of-range
-command `ERR SVC INVALID`. Other refusals: `ATX ON` replies
+command `ERR SVC INVALID`. HDD commands
+reply `HDD OK`, `ERR HDD BUS` (bus not live, service mode, BUS TEST),
+`ERR HDD BUSY` (the drive is doing something else or its coil still rests),
+`ERR HDD LOAD` (independent tones above 500 Hz in sum), `ERR HDD FAULT` (ULT LOW
+on a chosen slot) or `ERR HDD INVALID`. Other refusals: `ATX ON` replies
 `ERR MAINTENANCE` once the maintenance lock is set (until restart) and
 `ATX OFF` replies it while instruments are active,
 `ATX PREPARE` replies `ATX OFF` or `ERR LAB BUSY`, `CONFIRM` and `REBOOT`

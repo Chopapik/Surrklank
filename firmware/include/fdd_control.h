@@ -23,6 +23,8 @@ void end_service();
 // LSM Laboratory (docs/FIRMWARE.md#lsm-laboratory): FFF1 "LSM ..." commands.
 // PLAY needs a live bus, no service mode and no ULT fault on the chosen slots.
 void lsm_command(const char *text, char *reply, size_t capacity);
+// HDD Laboratory (docs/FIRMWARE.md#hdd-laboratory): FFF1 "HDD ..." commands.
+void hdd_command(const char *text, char *reply, size_t capacity);
 // DRV8833 ULT faults, bit k = actuator module k / 4, slot k % 4; -1 while the
 // bus is not live.
 int actuator_faults();

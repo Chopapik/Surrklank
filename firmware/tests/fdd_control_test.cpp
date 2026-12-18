@@ -14,6 +14,7 @@ void release_instruments() {}
 // NVS stand-in for drive_settings.cpp.
 uint8_t stored_select[fdd::count] = {1, 1, 0, 1, 1, 1, 1, 2};
 bool storage_fails = false;
+uint8_t stored_reversed = 0x80;
 namespace drive_settings {
 void load(fdd::Line (&lines)[fdd::count]) {
     for (int i = 0; i < fdd::count; ++i)
@@ -24,6 +25,13 @@ esp_err_t store(const fdd::Line (&lines)[fdd::count]) {
         return ESP_ERR_NO_MEM;
     for (int i = 0; i < fdd::count; ++i)
         stored_select[i] = static_cast<uint8_t>(lines[i]);
+    return ESP_OK;
+}
+hdd::Mask load_hdd_reversed() { return stored_reversed; }
+esp_err_t store_hdd_reversed(hdd::Mask reversed) {
+    if (storage_fails)
+        return ESP_ERR_NO_MEM;
+    stored_reversed = reversed;
     return ESP_OK;
 }
 }
@@ -94,6 +102,7 @@ int main() {
     // Settings stored in NVS reach the engine at init.
     assert(engine.select[2] == fdd::Line::ds0 && engine.select[7] == fdd::Line::ds2 &&
            engine.select[0] == fdd::Line::ds1);
+    assert(hdd_engine.reversed == 0x80);
     assert(task_cores.at("fdd") == 1);
     laboratory::set_listener(slow_ble);
     // Init drives the idle bus: /OE and /PL HIGH, everything else LOW.
@@ -107,7 +116,7 @@ int main() {
     module_inputs[1] = 0xfe;
     module_inputs[2] = 0x7f; // module 3 D7: FDD 12 WRITE PROTECT
     // ULT LOW on module 1 M3 (reserved: reported raw, never driven), module 2 M1
-    // (slot 5, LSM 3) and module 3 M4 (slot 12, HDD 7/8).
+    // (slot 5, HDD 5/6) and module 3 M4 (slot 12, LSM 4).
     actuator_inputs[0] = 0x0b;
     actuator_inputs[1] = 0x0e;
     actuator_inputs[2] = 0x07;
@@ -377,8 +386,11 @@ int main() {
     // LSM 1 is module 3 M1 (bits 48-52); LED boards follow: HDD board bits 72-79, LSM board bits 80-87.
     const actuator::Frame lsm1_led = actuator::Frame::bit(80);
     const auto module_bits = [](uint64_t low) { actuator::Frame f; f.word[0] = low; return f; };
-    assert(actuator_latched == (module_bits(0x11ull << 48) | lsm1_led)); // module 3 M1 EEP and IN1, LSM1 LED
-    fake_now += lsm::wake_us + 5000; // 100 Hz = 200 steps/s
+    assert(actuator_latched == module_bits(0x10ull << 48)); // module 3 M1 EEP alone; the LED follows the coil
+    fake_now += lsm::wake_us;
+    one_iteration(tasks.at("fdd"));
+    assert(actuator_latched == (module_bits(0x11ull << 48) | lsm1_led)); // woken: IN1, bridge A forward
+    fake_now += 5000; // 100 Hz = 200 steps/s
     one_iteration(tasks.at("fdd"));
     assert(actuator_latched == (module_bits(0x14ull << 48) | lsm1_led)); // IN3: bridge B forward
     laboratory::lsm_command("LSM INFO", wide, sizeof(wide));
@@ -404,6 +416,90 @@ int main() {
     }
     laboratory::lsm_command("LSM INFO", wide, sizeof(wide));
     assert(strlen(wide) < 500 && !strcmp(wide + strlen(wide) - 2, "]}"));
+    rails_up = true;
+    one_iteration(tasks.at("fdd"));
+    assert(!actuator_latched);
+
+    // HDD coils: refused on ULT faults and bad text, excluded with service mode.
+    actuator_inputs[0] = 0x0e; // module 1 M1 (HDD 1 and 2) ULT LOW
+    one_iteration(tasks.at("fdd"));
+    laboratory::hdd_command("HDD PLAY 2 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR HDD FAULT"));
+    actuator_inputs[0] = 0x0f;
+    one_iteration(tasks.at("fdd"));
+    for (const char *bad : {"HDD PLAY 256 100000 1000", "HDD PLAY 1 100000 1000 1", "HDD PUSH 10,10", "HDD NOPE",
+                            "HDD BEAT 120 1 8888", "HDD BEAT 120 1 888800000000000000000000000000000", "HDD STOP 9"}) {
+        laboratory::hdd_command(bad, wide, sizeof(wide));
+        assert(!strcmp(wide, "ERR HDD INVALID"));
+    }
+    laboratory::hdd_command("HDD PUSH 10,12,10,10,10,10,10,10", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK") && hdd_engine.push_ms[1] == 12);
+    laboratory::hdd_command("HDD BEAT 120 64 00008000000000000000000000000000", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK") && hdd_engine.beat.pattern[1] == 0x8000);
+    laboratory::service_command("SVC ON", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR SVC BUSY"));
+    fake_now += hdd::wake_us;
+    one_iteration(tasks.at("fdd"));
+    const actuator::Frame hdd2_led = actuator::Frame::bit(73);
+    assert(actuator_latched == (module_bits(0x14) | hdd2_led)); // module 1 M1 EEP and IN3
+    fake_now += 12000;
+    one_iteration(tasks.at("fdd"));
+    assert(actuator_latched == (module_bits(0x10) | hdd2_led)); // awake and coasting, LED held
+    // An LSM motor plays beside the beat.
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    one_iteration(tasks.at("fdd"));
+    assert(actuator_latched == (module_bits(0x10 | 0x10ull << 48) | hdd2_led)); // LSM 1 waking
+    fake_now += lsm::wake_us;
+    one_iteration(tasks.at("fdd"));
+    assert(actuator_latched == (module_bits(0x10 | 0x11ull << 48) | hdd2_led | lsm1_led));
+    laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
+    laboratory::hdd_command("HDD STOPALL", wide, sizeof(wide));
+    fake_now += leds::hold_us;
+    one_iteration(tasks.at("fdd"));
+    assert(!actuator_latched && !hdd_engine.active());
+    laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK"));
+    rails_up = false;
+    one_iteration(tasks.at("fdd"));
+    assert(hdd_engine.drives[0].phase == hdd::Phase::power_lost);
+    laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR HDD BUS"));
+    // Coil direction: stored before it takes effect, also without a live bus,
+    // and refused while any instrument is active.
+    laboratory::hdd_command("HDD DIR 2 REV", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK") && stored_reversed == 0x82 && hdd_engine.reversed == 0x82);
+    laboratory::hdd_command("HDD DIR 8 FWD", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK") && stored_reversed == 0x02 && hdd_engine.reversed == 0x02);
+    for (const char *bad : {"HDD DIR 9 REV", "HDD DIR 0 REV", "HDD DIR 1 REVX", "HDD DIR 1 UP", "HDD DIR 1"}) {
+        laboratory::hdd_command(bad, wide, sizeof(wide));
+        assert(!strcmp(wide, "ERR HDD INVALID"));
+    }
+    storage_fails = true;
+    laboratory::hdd_command("HDD DIR 1 REV", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR HDD STORAGE") && hdd_engine.reversed == 0x02);
+    storage_fails = false;
+    rails_up = true;
+    one_iteration(tasks.at("fdd"));
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    laboratory::hdd_command("HDD DIR 1 REV", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR HDD ACTIVE") && stored_reversed == 0x02);
+    laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
+    hdd_engine.reversed = 0xff;
+    // Worst-case HDD INFO stays within the 512-byte FFF1 reply.
+    for (int i = 0; i < hdd::count; ++i) {
+        auto &d = hdd_engine.drives[i];
+        d.phase = hdd::Phase::power_lost;
+        d.rate = 493883;
+        d.duration = d.elapsed = 60000;
+        hdd_engine.push_ms[i] = 2000;
+    }
+    hdd_engine.beat.bpm = 999;
+    hdd_engine.beat.bars = 999;
+    hdd_engine.beat.step = 15984;
+    laboratory::hdd_command("HDD INFO", wide, sizeof(wide));
+    assert(strlen(wide) < 500 && !strcmp(wide + strlen(wide) - 2, "}}"));
+    assert(strstr(wide, "\"reversed\":255,"));
+    hdd_engine = hdd::Engine{};
     rails_up = true;
     one_iteration(tasks.at("fdd"));
     assert(!actuator_latched);

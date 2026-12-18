@@ -10,6 +10,7 @@ import { useLaboratoryStore } from './features/laboratory/laboratory.store';
 import type { LaboratoryMessage } from './features/laboratory/laboratory.types';
 import type { ServiceSnapshot } from './features/service/service.types';
 import { useServiceStore } from './features/service/service.store';
+import type { HddSnapshot } from './features/hdd/hdd.types';
 import type { LsmSnapshot } from './features/lsm/lsm.types';
 
 class FakeWebSocket {
@@ -25,9 +26,9 @@ class FakeWebSocket {
   }
 
   receive(connection: ConnectionSnapshot, firmware: FirmwareSnapshot = idleFirmware, service: ServiceSnapshot | null = null,
-    lsm: LsmSnapshot | null = null) {
+    lsm: LsmSnapshot | null = null, hdd: HddSnapshot | null = null) {
     this.onmessage?.(new MessageEvent('message', {
-      data: JSON.stringify({ type: 'state', connection, firmware, service, lsm }),
+      data: JSON.stringify({ type: 'state', connection, firmware, service, lsm, hdd }),
     }));
   }
 
@@ -298,6 +299,75 @@ describe('Surrklank interface', () => {
     expect(start().disabled).toBe(true);
   });
 
+  it('plays HDD tones, hits and beats and shows their ESP32 state', async () => {
+    const fetchMock = vi.mocked(fetch);
+    const { socket } = renderApp();
+    await establishConnection(socket);
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    const posted = (path: string, body: unknown) => waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      url === path && init?.body === JSON.stringify(body))).toBe(true));
+    expect(button('Uruchom rytm HDD').disabled).toBe(true); // firmware without HDD INFO
+    const zeros = Array(8).fill(0);
+    const hdd: HddSnapshot = {
+      state: ['playing', 'landing', 'beat', 'fault', 'idle', 'idle', 'idle', 'idle'],
+      frequency_hz: [110, ...zeros.slice(1)], duration_ms: [2000, ...zeros.slice(1)], elapsed_ms: [500, ...zeros.slice(1)],
+      push_ms: Array(8).fill(10), reversed: 2, beat: { active: true, bpm: 120, bars: 4, step: 17 },
+    };
+    act(() => socket.receive(connected, idleFirmware, null, null, hdd));
+    expect(screen.getByText('Gra · 110 Hz · 500/2000 ms')).toBeTruthy();
+    expect(screen.getByText('Miękkie parkowanie')).toBeTruthy();
+    expect(screen.getByText('Rytm gra · 120 BPM · takt 2/4')).toBeTruthy();
+
+    // The coil direction comes from the ESP32 and is locked while a drive is active.
+    const direction = (drive: number) => screen.getByRole('combobox', { name: `Kierunek HDD ${drive}` }) as HTMLSelectElement;
+    expect(direction(1).value).toBe('normal');
+    expect(direction(2).value).toBe('reversed');
+    expect(direction(1).disabled).toBe(true);
+    act(() => socket.receive(connected, idleFirmware, null, null, { ...hdd, state: Array(8).fill('stopped') }));
+    expect(direction(1).disabled).toBe(false);
+    fireEvent.change(direction(1), { target: { value: 'reversed' } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/hdd/direction' &&
+      init?.method === 'PUT' && init.body === JSON.stringify({ drive: 1, reversed: true }))).toBe(true));
+    expect(direction(1).value).toBe('normal'); // unchanged until the ESP32 reports it
+
+    expect(button('Uruchom zaznaczone HDD').disabled).toBe(true); // nothing selected
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 5' }));
+    fireEvent.click(button('Uruchom zaznaczone HDD'));
+    await posted('/api/hdd/play', { drives: [5], frequency_hz: 110, duration_ms: 2000 });
+
+    const push = [10, 10, 10, 10, 10, 20, 10, 10];
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Siła HDD 6' }), { target: { value: '20' } });
+    await waitFor(() => expect(button('Uderz HDD 6').disabled).toBe(false));
+    fireEvent.click(button('Uderz HDD 6'));
+    await posted('/api/hdd/hit', { drives: [6], push_ms: push });
+
+    fireEvent.click(button('Wyczyść rytm'));
+    expect(button('Uruchom rytm HDD').disabled).toBe(true); // no hit
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 6 krok 2' }));
+    expect(screen.queryByText(/część uderzeń wypadnie/)).toBeNull();
+    // Long hits are allowed; hits closer than the coil's rest only show a note.
+    const strong = push.map((ms, index) => (index === 5 ? 100 : ms));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Siła HDD 6' }), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 6 krok 3' }));
+    expect(screen.getByText(/część uderzeń wypadnie/).textContent).toContain('HDD 6');
+    await waitFor(() => expect(button('Uruchom rytm HDD').disabled).toBe(false));
+    fireEvent.click(button('Uruchom rytm HDD'));
+    const rest = '.'.repeat(16);
+    await posted('/api/hdd/beat', { bpm: 120, bars: 4,
+      pattern: [rest, rest, rest, rest, rest, '.xx' + '.'.repeat(13), rest, rest], push_ms: strong });
+    fireEvent.click(button('Stop wszystkie HDD'));
+    await posted('/api/hdd/stop/all', {});
+    // A preset replaces the grid and the BPM and only uses HDD 1-4.
+    fireEvent.click(button('Rock'));
+    expect((screen.getByRole('spinbutton', { name: 'BPM HDD' }) as HTMLInputElement).value).toBe('120');
+    expect((screen.getByRole('checkbox', { name: 'HDD 2 krok 5' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'HDD 6 krok 2' }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(button('Rap (boom bap)'));
+    expect((screen.getByRole('spinbutton', { name: 'BPM HDD' }) as HTMLInputElement).value).toBe('90');
+    act(() => socket.receive({ ...connected, service: true }, idleFirmware, null, null, hdd));
+    expect(button('Uderz HDD 6').disabled).toBe(true);
+  });
+
   it('does not lock controls during short background reservations', async () => {
     const { socket } = renderApp();
     await establishConnection(socket);
@@ -318,7 +388,7 @@ describe('Surrklank interface', () => {
     const { socket } = renderApp();
     await establishConnection(socket);
     await screen.findByRole('option', { name: '/dev/cu.usbserial-2' });
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '/dev/cu.usbserial-2' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Port USB' }), { target: { value: '/dev/cu.usbserial-2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }));
     expect(confirm).toHaveBeenCalledOnce();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));

@@ -41,8 +41,8 @@ bool Engine::start(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int f
         motor.duration = duration_ms;
         motor.started = now;
         motor.period = period;
-        // The first coil is energized with nSLEEP; the first step follows the wake time.
-        motor.due = now + wake_us + period;
+        // nSLEEP first; the first coil follows the wake time and the first step one period later.
+        motor.due = now + wake_us;
     }
     dirty = true;
     return true;
@@ -79,7 +79,7 @@ bool Engine::tick(int64_t now, int faults) {
         auto &motor = motors[i];
         if (motor.phase != Phase::playing)
             continue;
-        if (faults >= 0 && (faulted(faults) & (1u << i))) {
+        if (faults >= 0 && (faulted(faults) & (1u << i)) && !actuator::ult_blanked(motor.started, now)) {
             finish(motor, Phase::error, Error::fault);
             continue;
         }
@@ -92,6 +92,12 @@ bool Engine::tick(int64_t now, int faults) {
         }
         if (now < motor.due)
             continue;
+        if (!motor.energized) {
+            motor.energized = true;
+            motor.due += motor.period;
+            changed = true;
+            continue;
+        }
         motor.coil = uint8_t((motor.coil + 1) % 4);
         ++motor.steps;
         changed = true;
@@ -111,7 +117,8 @@ actuator::Frame Engine::frame() const {
             continue; // asleep and coasting
         const int slot = actuator::lsm_slot[i];
         bits |= actuator::Frame::bit(actuator::bit(slot, 4));
-        bits |= actuator::Frame::bit(actuator::bit(slot, coil_pins[motors[i].coil]));
+        if (motors[i].energized)
+            bits |= actuator::Frame::bit(actuator::bit(slot, coil_pins[motors[i].coil]));
     }
     return bits;
 }

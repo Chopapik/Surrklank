@@ -5,6 +5,7 @@ import { useDrives } from './features/drives/useDrives';
 import { selectLines, type SelectLine } from './features/drives/drives.api';
 import { describeActuators } from './features/atx/power';
 import { ServiceSection } from './features/service/ServiceSection';
+import { HddSection } from './features/hdd/HddSection';
 import { LsmSection } from './features/lsm/LsmSection';
 import { controlStyle, preStyle, sectionStyle } from './shared/ui/styles';
 import { firmwareStageLabel, lastFirmwareAt } from './features/firmware/firmwareStage';
@@ -89,8 +90,9 @@ export function App() {
         <details><summary>Dane Laboratorium</summary><pre className={preStyle}>{JSON.stringify(laboratory.snapshot, null, 2)}</pre></details>
       </section>
 
-      {/* FDD playing does not block LSM: they use separate output branches. */}
+      {/* FDD playing does not block LSM or HDD: they use separate output branches. */}
       <LsmSection busy={firmware.busy || uploadPending} />
+      <HddSection busy={firmware.busy || uploadPending} />
 
       <section className={sectionStyle}>
         <h2 className="text-[20px]">Linie SELECT napędów</h2>
@@ -111,7 +113,7 @@ export function App() {
 
       <section className={sectionStyle}>
         <h2 className="text-[20px] min-h-[1.2em]">Firmware</h2>
-        <select className={controlStyle} value={selectedPort} onChange={(event) => setSelectedPort(event.target.value)}>
+        <select className={controlStyle} aria-label="Port USB" value={selectedPort} onChange={(event) => setSelectedPort(event.target.value)}>
           {ports.map((port) => <option key={port.port} value={port.port}>{port.port}</option>)}
         </select>
         <button className={controlStyle} disabled={!ready || busy} onClick={() => requestUpload('usb')}>

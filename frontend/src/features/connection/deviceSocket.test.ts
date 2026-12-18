@@ -23,6 +23,15 @@ describe('device state contract', () => {
     expect(parsed?.connection.connected).toBe(true);
   });
 
+  it('accepts HDD state without the coil direction from an older app process', () => {
+    const list = Array(8).fill(0);
+    const parsed = parseDeviceStateMessage(JSON.stringify({ ...message(), hdd: {
+      state: Array(8).fill('idle'), frequency_hz: list, duration_ms: list, elapsed_ms: list, push_ms: list,
+      beat: { active: false, bpm: 0, bars: 0, step: 0 },
+    } }));
+    expect(parsed?.hdd?.reversed).toBe(0);
+  });
+
   it('accepts explicit null and ignores additional envelope fields', () => {
     const parsed = parseDeviceStateMessage(JSON.stringify({
       ...message(), extra: 'future field',

@@ -40,8 +40,9 @@ uint16_t Boards::update(const actuator::Frame &module_frame, int64_t now) {
     if (test)
         return uint16_t(1u << ((now - test_started) / test_step_us % count));
     uint16_t lit = 0;
-    for (int i = hdd_count; i < count; ++i) {
-        if (lsm_driving(module_frame, i - hdd_count))
+    for (int i = 0; i < count; ++i) {
+        if (i < hdd_count ? driving(module_frame, actuator::hdd_slot[i], i % 2)
+                          : lsm_driving(module_frame, i - hdd_count))
             lit_until[i] = now + hold_us;
         if (now < lit_until[i])
             lit |= uint16_t(1u << i);

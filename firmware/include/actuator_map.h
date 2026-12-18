@@ -15,18 +15,20 @@ constexpr int module_bits = 24;
 constexpr int module_frame_bits = modules * module_bits;
 
 // Slot k (0-based) is module k / 4 + 1, M(k % 4 + 1).
-enum class Use : uint8_t { reserved, spare, lsm };
+enum class Use : uint8_t { reserved, hdd, lsm };
 // A reserved slot has no DRV8833 fitted: firmware keeps it asleep and coasting,
-// refuses commands to it, and no instrument uses its ULT input. A spare slot has
-// a DRV8833 but no instrument yet, because it is not decided whether it will
-// drive an HDD, a stepper or a solenoid: only service mode drives it.
+// refuses commands to it, and no instrument uses its ULT input.
 constexpr Use slot_use[slots] = {
-    Use::spare, Use::spare, Use::reserved, Use::reserved, // module 1
-    Use::spare, Use::spare, Use::reserved, Use::reserved, // module 2
-    Use::lsm, Use::lsm, Use::lsm, Use::lsm,               // module 3
+    Use::hdd, Use::hdd, Use::reserved, Use::reserved, // module 1
+    Use::hdd, Use::hdd, Use::reserved, Use::reserved, // module 2
+    Use::lsm, Use::lsm, Use::lsm, Use::lsm,           // module 3
 };
 // LSM n (1-based) uses both bridges of slot lsm_slot[n - 1].
 constexpr int lsm_slot[4] = {8, 9, 10, 11};
+// HDD n (1-based) uses one bridge of slot hdd_slot[n - 1]: A for odd n, B for
+// even n. Two drives of a slot share EEP and ULT.
+constexpr int hdd_count = 8;
+constexpr int hdd_slot[hdd_count] = {0, 0, 1, 1, 4, 4, 5, 5};
 
 constexpr bool installed(int slot) {
     return slot >= 0 && slot < slots && slot_use[slot] != Use::reserved;
@@ -39,6 +41,14 @@ constexpr int installed_mask() {
             mask |= 1 << k;
     return mask;
 }
+// ULT is ignored for this long after a slot's nSLEEP rises, because the
+// Laboratories read ULT LOW within 1 ms of waking on most slots of all three
+// modules (2026-12-18 test) while the same slots stayed clean once awake. The
+// DRV8833 still shuts its bridges down by itself on over-current or heat.
+constexpr int64_t ult_blank_us = 5000;
+// True while a slot that woke at `woke` is inside its ULT blanking window.
+constexpr bool ult_blanked(int64_t woke, int64_t now) { return now - woke < ult_blank_us; }
+
 // Frame bit of slot `slot`, pin 0-3 IN1-IN4, 4 EEP (docs/WIRING.md register table).
 // Bit 0 is module 1 U2 QA; it is shifted last.
 constexpr int bit(int slot, int pin) {

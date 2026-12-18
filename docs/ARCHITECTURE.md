@@ -2,11 +2,11 @@
 
 Surrklank runs one ASP.NET Core backend process. `Program.cs` serves the React
 build from `frontend/dist`, maps controllers and starts the BLE, firmware,
-service-mode and LSM hosted services. Vite is a separate development server only; it proxies `/api`
+service-mode, LSM and HDD hosted services. Vite is a separate development server only; it proxies `/api`
 and `/ws` to ASP.NET. The ESP32 is the BLE GATT server; ASP.NET is its client.
 
 Backend code is grouped under `backend/Features/`: `Connection`, `Atx`,
-`Drives`, `Diagnostics`, `Service`, `Lsm`, `Firmware`, `Laboratory` and
+`Drives`, `Diagnostics`, `Service`, `Lsm`, `Hdd`, `Firmware`, `Laboratory` and
 `Application`. Each feature owns its controller, service and
 DTOs. `Shared/Http/LocalOrigin.cs` holds the origin check reused by HTTP and
 WebSocket boundaries. The composition root remains `backend/Program.cs`.
@@ -23,6 +23,7 @@ WebSocket boundaries. The composition root remains `backend/Program.cs`.
 | `DiagnosticsService` | Send `BUS TEST ON/OFF` for `POST /api/bus-test` (`{"enabled":true}`); the UI switch lives in the service section |
 | `ServiceBenchService` | Service mode: `PUT /api/service` (`{"enabled":true}`), `POST /api/service/fdd`, `/step`, `/actuator/eep`, `/actuator/bridge`, `/led-test`, `/led-set`, `/line`, `/stop`; one short reservation per command; reads `SVC INFO` every 500 ms while the mode is on and publishes it as `service` in the `state` message |
 | `LsmService` | LSM Laboratory: `POST /api/lsm/play` (`{"motors":[1,3],"frequency_hz":220,"duration_ms":2000}`), `/stop` (`{"motor":1}`), `/stop/all`; one short reservation per command; reads `LSM INFO` once per BLE session and every 500 ms while a motor plays, published as `lsm` in the `state` message (null on firmware without LSM) |
+| `HddService` | HDD Laboratory: `POST /api/hdd/play` (`{"drives":[1,3],"frequency_hz":110,"duration_ms":2000}`), `/hit` (`{"drives":[1],"push_ms":[10,…]}`, eight strengths), `/beat` (`{"bpm":120,"bars":4,"pattern":["x...x...x...x...",…],"push_ms":[10,…]}`, eight 16-step strings), `/stop` (`{"drive":1}`), `/stop/all`, `PUT /api/hdd/direction` (`{"drive":1,"reversed":true}`); one short reservation per request; reads `HDD INFO` once per BLE session and every 500 ms while a drive is active, published as `hdd` in the `state` message (null on firmware without HDD) |
 | `LaboratoryService` | Validate stop requests and exchange Laboratory commands |
 | `PlayLaboratoryBatchUseCase` | Validate, prepare, await readiness and commit an FDD batch |
 | `LaboratoryState` | Merge FFF2 device telemetry and FFF1 snapshots; invalidate lost state |
@@ -51,7 +52,8 @@ HTTP acceptance never invents a playing or parked state. A closed browser
 socket invalidates Laboratory state, TRACK0 and estimated position immediately.
 
 The frontend has one main presentation component, `App.tsx`, plus section
-components for LSM Laboratory and service mode (`features/lsm/LsmSection.tsx`,
+components for LSM Laboratory, HDD Laboratory and service mode
+(`features/lsm/LsmSection.tsx`, `features/hdd/HddSection.tsx`,
 `features/service/ServiceSection.tsx`), with behavior in feature hooks and
 stores and HTTP operations in each feature's `.api.ts` module.
 `useDeviceControls` coordinates availability and labels across connection, ATX
@@ -168,7 +170,8 @@ requests and browser WebSockets. See [request and state flow](#request-and-state
 
 ## Current limits
 
-FDD and LSM Laboratory playback are implemented; HDD and MIDI playback are not.
+FDD, LSM and HDD Laboratory playback are implemented; MIDI playback is not.
+HDD playback has not run on hardware yet.
 Remote panel PREV/PLAY/NEXT presses arrive as FFF2 type 6 and are dropped
 until a MIDI player consumes them; `AtxService` turns `ERR PANEL` into a
 "panel not connected" message.
@@ -180,8 +183,8 @@ application, so an isolated final ATX/firmware event can remain unseen until rec
 The backend reconciles detected sequence gaps and explicit ATX commands with a
 one-shot INFO request; it does not poll ATX periodically. Physical ATX output
 voltage is not measured; PWR_OK is the supply's own rail-good signal.
-Drives, Diagnostics, Service and LSM failure paths (busy reservation, refused
-or failed `FDD SELECT`, `SVC` or `LSM` commands, refused bus test, missing INFO
+Drives, Diagnostics, Service, LSM and HDD failure paths (busy reservation, refused
+or failed `FDD SELECT`, `SVC`, `LSM` or `HDD` commands, a beat refused after the old one stopped, refused bus test, missing INFO
 fields on older firmware) have no automated C# tests; `backend/checks/` covers
 only the state decoder, timing replay and the OTA sender.
 

@@ -28,6 +28,8 @@ struct Motor {
     Error error = Error::none;
     uint32_t sequence = 0, rate = 0, duration = 0, elapsed = 0, steps = 0;
     uint8_t coil = 0;
+    // Bridges stay off until the DRV8833 has woken; `started` is when nSLEEP rose.
+    bool energized = false;
     int64_t started = 0, due = 0, period = 0;
 };
 
@@ -47,7 +49,8 @@ class Engine {
     void power_lost();
     // Earliest step deadline of a playing motor, or INT64_MAX.
     int64_t next_step() const;
-    // Advances due steps, ends expired tones and puts a faulted slot to sleep.
+    // Advances due steps, ends expired tones and puts a faulted slot to sleep
+    // (ULT is ignored for actuator::ult_blank_us after the start).
     // True when the actuator frame changed.
     bool tick(int64_t now, int faults);
     // Actuator branch module bits (actuator::bit order).

@@ -64,6 +64,7 @@ void press(uint8_t button) {
         char reply[32];
         laboratory::command("LAB STOPALL", reply, sizeof(reply));
         laboratory::lsm_command("LSM STOPALL", reply, sizeof(reply));
+        laboratory::hdd_command("HDD STOPALL", reply, sizeof(reply));
         panel_display::show_stop(esp_timer_get_time());
     } else if (button == panel::prev || button == panel::play || button == panel::next) {
         panel_display::show_notice(esp_timer_get_time()); // no MIDI player yet

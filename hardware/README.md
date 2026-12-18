@@ -5,7 +5,7 @@ in the [bring-up state](../docs/FIRMWARE.md#bring-up-chain-test). Signals,
 pins, pull resistors and power wiring of the boards are defined in
 [WIRING.md](../docs/WIRING.md); this file covers board-level design only.
 Firmware drives three FDD modules (12 drives) and three actuator modules
-([chain map](../docs/WIRING.md#actuator-chain-map): LSM 1–4 on module 3, modules 1–2 spare); see
+([chain map](../docs/WIRING.md#actuator-chain-map): LSM 1–4 on module 3, HDD 1–8 on modules 1–2); see
 [FIRMWARE.md](../docs/FIRMWARE.md#fdd-laboratory).
 
 Ideas for the next board orders: [NEXT-REVISIONS.md](NEXT-REVISIONS.md).

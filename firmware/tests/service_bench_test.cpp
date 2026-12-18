@@ -54,7 +54,7 @@ int main() {
         assert(!bench.set_bridge(slot, 0, Bridge::forward, 0));
     }
     assert(actuator::installed_mask() == 0xf33);
-    // Spare slots (modules 1-2 M1-M2) and LSM slots are driven by hand. Module 3
+    // HDD slots (modules 1-2 M1-M2) and LSM slots are driven by hand. Module 3
     // M4 (slot 12, LSM 4) EEP is the last module bit used.
     assert(bench.set_eep(12, true));
     actuator::Frame bits = bench.actuator_frame();

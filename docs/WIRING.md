@@ -23,8 +23,9 @@ control channel; a shared resonating enclosure does not make them one channel.
 Older `DVD1`–`DVD4` labels correspond to `LSM1`–`LSM4`. Wiring addresses
 `SLED 1`–`SLED 4` and internal `dvd_data`/`dvd_latch` names are retained.
 LSM1–LSM4 sit on the slots of the [actuator chain map](#actuator-chain-map);
-the [LSM Laboratory](FIRMWARE.md#lsm-laboratory) plays them. No slot has an HDD
-role yet and HDD playback is not implemented.
+the [LSM Laboratory](FIRMWARE.md#lsm-laboratory) plays them. HDD refers to the head voice
+coil (VCM) of a hard drive, HDD1–HDD8, played by the
+[HDD Laboratory](FIRMWARE.md#hdd-laboratory).
 
 ## System overview
 
@@ -455,29 +456,31 @@ The current assembly (user setup, 2026-12-11). Firmware holds this map in
 
 ```text
 mainboard ─IDC-16─ module 1 ─IDC-16─ module 2 ─IDC-16─ module 3 ─IDC-16─ HDD board ─IDC-10─ LSM board
-                   M1 spare         M1 spare         M1 LSM1
-                   M2 spare         M2 spare         M2 LSM2
+                   M1 HDD1, HDD2    M1 HDD5, HDD6    M1 LSM1
+                   M2 HDD3, HDD4    M2 HDD7, HDD8    M2 LSM2
                    M3 reserved      M3 reserved      M3 LSM3
                    M4 reserved      M4 reserved      M4 LSM4
 ```
 
 | Frame bits | Stage | Contents |
 | --- | --- | --- |
-| 0–23 | module 1 | slots 1–4: spare, spare, reserved, reserved |
-| 24–47 | module 2 | slots 5–8: spare, spare, reserved, reserved |
+| 0–23 | module 1 | slots 1–4: HDD1/HDD2, HDD3/HDD4, reserved, reserved |
+| 24–47 | module 2 | slots 5–8: HDD5/HDD6, HDD7/HDD8, reserved, reserved |
 | 48–71 | module 3 | slots 9–12: LSM1, LSM2, LSM3, LSM4 |
-| 72–79 | HDD board (595 #1) | HDD1–8 LEDs, LED test only |
+| 72–79 | HDD board (595 #1) | HDD1–8 LEDs |
 | 80–87 | LSM board (595 #2) | LSM1–4 LEDs, QE–QH unused |
 
 - Within a module, slot M*n* uses bits (*n* − 1) × 5 + 0…4 (IN1–IN4, EEP);
   bits 20–23 are unused ([register order](#register-bit-order)). Bit 0 is
   shifted last.
-- An LSM uses both bridges of its slot. A future HDD VCM would use one
-  bridge, so one DRV8833 can serve two HDDs independently; they share only
+- An LSM uses both bridges of its slot. An HDD coil uses one bridge,
+  A (OUT1/OUT2) for the odd number and B (OUT3/OUT4) for the even one, so one
+  DRV8833 serves two HDDs; they share only
   EEP (sleep), ULT (one fault sleeps both) and the VM supply.
-- A spare slot has a DRV8833 but no instrument, because it is not decided
-  whether it will drive an HDD, a stepper or a solenoid. Laboratory never
-  drives it; service mode can (`SVC ACT`).
+- The two wires of an HDD coil may go to its bridge either way round, because
+  the direction is a [stored setting per drive](FIRMWARE.md#hdd-laboratory)
+  (`HDD DIR`) and a crimped JST connector is hard to redo. A push must move the
+  arm away from its parking stop; change the setting if it presses into it.
 - Every module counts in the frame, populated or not, because its 595s are
   always fitted and shift 24 bits; leaving one out would shift its bits into
   the next module or the LED boards.
@@ -554,7 +557,7 @@ mainboard ── actuator module 1 ── … ── module N ──IDC-16──
   pinout (pin 1 DATA → SER, 3 CLK → SRCLK, 5 LATCH → RCLK, 7 /OE → /OE, even
   pins GND; 9–15 not connected), KF301 for +5 V and GND, MCP1700-3302E/TO with
   1 µF in and out (not a 78L33, whose dropout is too high), one 74HC595 and
-  eight red LEDs for HDD1–8, lit only by the LED test for now.
+  eight red LEDs for HDD1–8.
 - **LSM board** (centre of the VCR housing): IDC-10 only, one 74HC595 and four
   green LEDs in the corners, one per LSM. It has no regulator, because the
   HDD board's 3.3 V reaches it on IDC-10 pin 1.
@@ -599,10 +602,8 @@ Firmware behaviour (`firmware/src/led_boards.cpp`):
   and 11 is brake. A green LSM LED lights while either bridge of its slot
   drives (`IN1 XOR IN2` or `IN3 XOR IN4` of the same frame), because wave
   drive alternates them.
-- The red HDD LEDs follow no bridge: they light only in the LED test and
-  `SVC LEDSET`, because no slot has an HDD role yet and a spare bridge may end
-  up driving a stepper or a solenoid instead. When HDD playback exists, each
-  HDD gets its own LED, one per bridge.
+- Each red HDD LED follows its own bridge. It lights while the coil pushes and
+  stays dark while the bridge brakes after a tone.
 - An LED stays lit 50 ms after the last driving frame so short pulses stay
   visible.
 - The firmware chain is the actuator modules of the

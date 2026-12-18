@@ -74,6 +74,8 @@ esp_err_t command(const uint8_t* input,uint16_t size,uint8_t** data,uint16_t* le
         laboratory::command(line,lastReply,sizeof(lastReply));
     }else if(!strncmp(line,"LSM ",4)){
         laboratory::lsm_command(line,lastReply,sizeof(lastReply));
+    }else if(!strncmp(line,"HDD ",4)){
+        laboratory::hdd_command(line,lastReply,sizeof(lastReply));
     }else if(!strncmp(line,"SVC ",4)){
         laboratory::service_command(line,lastReply,sizeof(lastReply));
     }else if(!strcmp(line,"BUS TEST ON") || !strcmp(line,"BUS TEST OFF")){

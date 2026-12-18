@@ -139,7 +139,7 @@ inline int gpio_set_direction(int,int) { return 0; }
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                             "-I", str(root), "-I", str(ROOT / "include"), "-I", str(ROOT / "src"),
                             str(ROOT / "tests/fdd_control_test.cpp"), str(ROOT / "src/fdd_engine.cpp"), str(ROOT / "src/service_bench.cpp"),
-                            str(ROOT / "src/lsm_engine.cpp"), str(ROOT / "src/led_boards.cpp"), "-o", str(binary)], check=True)
+                            str(ROOT / "src/lsm_engine.cpp"), str(ROOT / "src/hdd_engine.cpp"), str(ROOT / "src/led_boards.cpp"), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
 

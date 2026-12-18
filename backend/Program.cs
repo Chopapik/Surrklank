@@ -5,6 +5,7 @@ using Surrklank.Features.Atx;
 using Surrklank.Features.Connection;
 using Surrklank.Features.Diagnostics;
 using Surrklank.Features.Drives;
+using Surrklank.Features.Hdd;
 using Surrklank.Features.Lsm;
 using Surrklank.Features.Service;
 using Surrklank.Features.Firmware;
@@ -31,6 +32,7 @@ builder.Services.AddSingleton<DrivesService>();
 builder.Services.AddSingleton<DiagnosticsService>();
 builder.Services.AddSingleton<ServiceBenchService>();
 builder.Services.AddSingleton<LsmService>();
+builder.Services.AddSingleton<HddService>();
 builder.Services.AddSingleton<FirmwareJobState>();
 builder.Services.AddSingleton<IFirmwareToolchain, PlatformIoToolchain>();
 builder.Services.AddSingleton<FirmwareUpdateUseCase>();
@@ -40,9 +42,18 @@ builder.Services.AddHostedService(provider => provider.GetRequiredService<BleCon
 builder.Services.AddHostedService(provider => provider.GetRequiredService<FirmwareService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<ServiceBenchService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<LsmService>());
+builder.Services.AddHostedService(provider => provider.GetRequiredService<HddService>());
 var app = builder.Build();
 app.UseWebSockets();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // index.html names the hashed scripts; a cached copy keeps running an old page after a rebuild.
+    OnPrepareResponse = file =>
+    {
+        if (file.File.Name == "index.html")
+            file.Context.Response.Headers.CacheControl = "no-cache";
+    },
+});
 app.MapControllers();
 app.Run();

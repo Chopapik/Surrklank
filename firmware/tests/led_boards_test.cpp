@@ -22,9 +22,11 @@ int main() {
     assert(boards.update(none, 2000 + leds::hold_us - 1) == ((1u << 10) | (1u << 8)));
     assert(boards.update(none, 2000 + leds::hold_us) == 1u << 10);
     assert(boards.update(none, 3000 + leds::hold_us) == 0);
-    // Reserved (module 1 M3) and spare slots (modules 1-2 M1-M2) light nothing,
-    // and no bridge lights an HDD LED outside the test: no slot has an HDD role.
-    assert(boards.update(bit(2, 0) | bit(0, 0) | bit(1, 3) | bit(4, 0) | bit(5, 2), 100000) == 0);
+    // A reserved slot (module 1 M3) lights nothing. Each HDD bridge has its own
+    // LED: HDD1 (slot 1 A), HDD4 (slot 2 B), HDD5 (slot 5 A), HDD8 (slot 6 B);
+    // a braking bridge (HDD2) stays dark.
+    assert(boards.update(bit(2, 0) | bit(0, 0) | bit(0, 2) | bit(0, 3) | bit(1, 3) | bit(4, 0) | bit(5, 2), 100000) == 0x99);
+    assert(boards.update(none, 100000 + leds::hold_us) == 0);
     // The LED bits follow the 72 module bits: HDD1 at bit 72, LSM4 at bit 83.
     assert(leds::with_leds(none, 1u | (1u << 11)) == (actuator::Frame::bit(72) | actuator::Frame::bit(83)));
     // Test: one LED at a time, HDD1-8 then LSM1-4, then around again.

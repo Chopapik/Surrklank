@@ -18,14 +18,19 @@ int main() {
     assert(!engine.start(1, 100000, 1000, -1, 0)); // bus not live
     assert(!engine.start(3, 100000, 1000, 0x200, 0)); // LSM 2 (module 3 M2 = slot 10) reports ULT LOW
     assert(!engine.start(4, 100000, 1000, 0x400, 0)); // LSM 3 is module 3 M3 = slot 11
-    assert(lsm::faulted(0xc00) == 0xc && lsm::faulted(0x0ff) == 0); // reserved and spare slots are no LSM
+    assert(lsm::faulted(0xc00) == 0xc && lsm::faulted(0x0ff) == 0); // reserved and HDD slots are no LSM
     assert(!engine.active() && !engine.tick(0, 0) && !engine.frame());
 
-    // LSM 1 at 100 Hz = 200 steps/s: EEP and bridge A forward at once, first step after wake + period.
+    // LSM 1 at 100 Hz = 200 steps/s: EEP alone, bridge A forward after the wake
+    // time, first step one period later.
     int64_t now = 1000000;
     assert(engine.start(1, 100000, 1000, 0, now));
-    assert(engine.active() && engine.tick(now, 0));
-    assert(engine.frame() == (bit(8, 4) | bit(8, 0)));
+    assert(engine.active() && engine.tick(now, 0)); // reports the start
+    assert(engine.frame() == bit(8, 4));
+    assert(engine.next_step() == now + lsm::wake_us);
+    assert(!engine.tick(now + lsm::wake_us - 1, 0) && engine.frame() == bit(8, 4));
+    assert(engine.tick(now + lsm::wake_us, 0));
+    assert(engine.frame() == (bit(8, 4) | bit(8, 0)) && engine.motors[0].steps == 0);
     assert(engine.next_step() == now + lsm::wake_us + 5000);
     assert(!engine.tick(now + lsm::wake_us + 4999, 0));
     // Wave drive A+, B+, A-, B-, A+ on absolute 5 ms deadlines.
@@ -49,7 +54,9 @@ int main() {
 
     // LSM 3 and 4 start together on module 3 slots M3 and M4; stop one, then all.
     assert(engine.start(12, 300000, 60000, 0x101, now)); // faults on unselected slots are fine
-    assert(engine.tick(now, 0x101) && engine.frame() == (bit(10, 4) | bit(10, 0) | bit(11, 4) | bit(11, 0)));
+    assert(engine.tick(now, 0x101) && engine.frame() == (bit(10, 4) | bit(11, 4)));
+    assert(engine.tick(now + lsm::wake_us, 0x101) &&
+           engine.frame() == (bit(10, 4) | bit(10, 0) | bit(11, 4) | bit(11, 0)));
     assert(actuator::bit(11, 4) == 48 + 19); // module 3 M4 EEP = U4 QD
     engine.stop(3);
     assert(engine.tick(now + 10, 0) && engine.frame() == (bit(11, 4) | bit(11, 0)));
@@ -57,9 +64,14 @@ int main() {
     assert(engine.tick(now + 20, 0) && !engine.frame());
     assert(engine.motors[2].phase == Phase::stopped && engine.motors[3].phase == Phase::stopped);
 
-    // A ULT fault while playing puts the slot to sleep with an error.
+    // ULT LOW right after nSLEEP rises is ignored for actuator::ult_blank_us;
+    // after that a ULT fault puts the slot to sleep with an error.
     assert(engine.start(2, 100000, 5000, 0, now));
-    assert(engine.tick(now + 100, 0x200) && !engine.frame());
+    engine.tick(now + 100, 0x200);
+    assert(engine.motors[1].phase == Phase::playing);
+    assert(engine.tick(now + lsm::wake_us, 0x200) && engine.motors[1].phase == Phase::playing);
+    assert(!engine.tick(now + actuator::ult_blank_us - 1, 0x200) && engine.motors[1].phase == Phase::playing);
+    assert(engine.tick(now + actuator::ult_blank_us, 0x200) && !engine.frame());
     assert(engine.motors[1].phase == Phase::error && engine.motors[1].error == lsm::Error::fault);
     // A new start clears the error; power loss ends it again.
     assert(engine.start(2, 100000, 5000, 0, now));
