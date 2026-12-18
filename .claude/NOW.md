@@ -6,6 +6,16 @@ Done:
 - ULT wake fault fixed: 5 ms blanking after wake + first coil 1 ms after nSLEEP
   (docs/FIRMWARE.md, ULT paragraph in "Bring-up chain test"; actuator_map.h).
 In progress: nothing half-made in code.
+Direction (user decision 2026-12-18), three layers:
+- Modes, each with its own protocol: Laboratory (one command = one action: tone, hit, simple
+  16-step HDD rhythm), Music player (song uploaded once, ESP32 plays and reports), Service mode.
+- Instruments, shared by the modes: FDD/LSM/HDD tone, HDD hit, stop, safety limits
+  (fdd_engine, lsm_engine, hdd_engine).
+- Platform, shared: bus and motion task, ATX/PWR_OK, ULT faults, LEDs, BLE, OTA.
+  fdd_control.cpp mixes platform and all mode parsers: rename and split it along these layers later.
+- Advanced HDD sequencer lives on branch `experimental/hdd-sequencer` (7fd9054), not on main; it may
+  become part of the Music player. The ESP32 now runs `experiment/lsm-two-coil` (8dae2cf,
+  identity 93d38a07…), not HDD SEQ.
 Next step: ask the user how the MIDI file should reach LSM/HDD (existing FDD MIDI path or a
   new one), then read docs/ARCHITECTURE.md before building anything.
 Also open:
