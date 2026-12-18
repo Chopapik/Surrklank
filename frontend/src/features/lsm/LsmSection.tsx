@@ -17,8 +17,9 @@ export function LsmSection({ busy }: { busy: boolean }) {
   const [duration, setDuration] = useState(2000);
   const command = useMutation({ mutationFn: async (run: () => Promise<void>) => run(), retry: false });
   const live = socketState === 'ready' && connection?.connected === true && snapshot !== null;
-  const valid = selected.length > 0 && frequency >= 1 && frequency <= 300 && Number.isInteger(duration) &&
+  const settingsValid = frequency >= 1 && frequency <= 300 && Number.isInteger(duration) &&
     duration >= 1 && duration <= 60000;
+  const valid = selected.length > 0 && settingsValid;
   const service = connection?.service === true;
 
   return (
@@ -36,8 +37,15 @@ export function LsmSection({ busy }: { busy: boolean }) {
               onChange={(event) => setSelected((current) => event.target.checked
                 ? [...current, motor].sort((a, b) => a - b) : current.filter((value) => value !== motor))} /> LSM {motor}</label></td>
             <td>{describeMotor(snapshot?.lsm[motor - 1])}</td>
-            <td><button className={controlStyle} disabled={!live || busy}
-              onClick={() => command.mutate(() => stopLsm(motor))}>Stop LSM {motor}</button></td>
+            <td>
+              {/* One motor alone, so motors can start at different moments with the Hz and time below. */}
+              <button className={controlStyle} disabled={!live || busy || service || !settingsValid || command.isPending}
+                onClick={() => command.mutate(() => playLsm({ motors: [motor], frequencyHz: frequency, durationMs: duration }))}>
+                Start LSM {motor}
+              </button>{' '}
+              <button className={controlStyle} disabled={!live || busy}
+                onClick={() => command.mutate(() => stopLsm(motor))}>Stop LSM {motor}</button>
+            </td>
           </tr>
         ))}</tbody>
       </table>
