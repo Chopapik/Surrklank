@@ -3,6 +3,14 @@
 Tasks for later, one or two lines each. The task in progress lives in
 `.claude/NOW.md`.
 
+## LSM sound
+
+- [ ] (2026-12-18) Gritty ("sand") LSM tone, clearest at 300 Hz: the same irregular pattern on
+  every run, every motor, alone or together. Two-coil drive did not help (branch
+  `experiment/lsm-two-coil`). Next: start LSM 1, then LSM 2 about 1 s later (per-motor Start
+  buttons) and press the shaft lightly; if the grit follows each motor's own start, add a startup
+  ramp (as FDD `de57bcd`), otherwise an LSM step-timing log like `FDD_CADENCE`.
+
 ## Stepper ideas from electromechanical-midi
 
 Source: `firmware/controller/include/orchestra_core.h` (`FloppyDrive`, `Sled`)
