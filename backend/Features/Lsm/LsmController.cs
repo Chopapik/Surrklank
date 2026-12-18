@@ -16,10 +16,12 @@ public sealed class LsmController(LsmService lsm) : ControllerBase
             request.Motors.All(m => m is >= 1 and <= LsmService.MotorCount) &&
             request.Motors.Distinct().Count() == request.Motors.Count &&
             request.FrequencyHz is >= 1 and <= LsmService.MaxFrequencyHz &&
-            request.DurationMs is >= 1 and <= LsmService.MaxDurationMs;
+            request.DurationMs is >= 1 and <= LsmService.MaxDurationMs &&
+            request.Drive is null or "wave" or "full";
         return valid
-            ? RunAsync(() => lsm.PlayAsync(request.Motors, request.FrequencyHz, request.DurationMs, cancellation))
-            : Task.FromResult<IActionResult>(BadRequest(new { message = "Choose LSM 1-4, 1-300 Hz and 1-60000 ms" }));
+            ? RunAsync(() => lsm.PlayAsync(request.Motors, request.FrequencyHz, request.DurationMs,
+                request.Drive == "full", cancellation))
+            : Task.FromResult<IActionResult>(BadRequest(new { message = "Choose LSM 1-4, 1-300 Hz, 1-60000 ms and drive wave or full" }));
     }
 
     [HttpPost("stop")]

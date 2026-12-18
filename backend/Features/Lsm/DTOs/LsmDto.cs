@@ -1,6 +1,8 @@
 namespace Surrklank.Features.Lsm.DTOs;
 
-public sealed record LsmPlayRequestDto(IReadOnlyList<int> Motors, double FrequencyHz, int DurationMs);
+// Drive "wave" (default, one coil at a time) or "full" (both coils, a listening
+// experiment with twice the coil heat).
+public sealed record LsmPlayRequestDto(IReadOnlyList<int> Motors, double FrequencyHz, int DurationMs, string? Drive = null);
 public sealed record LsmStopRequestDto(int Motor);
 
 // One entry of `LSM INFO`: state idle, playing, stopped or error; error none,

@@ -409,6 +409,11 @@ int main() {
     assert(!lsm_engine.active() && lsm_engine.motors[3].error == lsm::Error::power_lost);
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM BUSY"));
+    // Optional drive token: FULL and WAVE are accepted, anything else is invalid.
+    laboratory::lsm_command("LSM PLAY 1 100000 1000 SLOW", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM INVALID"));
+    laboratory::lsm_command("LSM PLAY 1 100000 1000 FULLX", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM INVALID"));
     // Worst-case LSM INFO stays within the 512-byte FFF1 reply.
     for (auto &motor : lsm_engine.motors) {
         motor.elapsed = 60000;
@@ -417,6 +422,16 @@ int main() {
     laboratory::lsm_command("LSM INFO", wide, sizeof(wide));
     assert(strlen(wide) < 500 && !strcmp(wide + strlen(wide) - 2, "]}"));
     rails_up = true;
+    one_iteration(tasks.at("fdd"));
+    assert(!actuator_latched);
+    laboratory::lsm_command("LSM PLAY 1 100000 1000 FULL", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM OK") && lsm_engine.motors[0].drive == lsm::Drive::full);
+    one_iteration(tasks.at("fdd"));
+    fake_now += lsm::wake_us;
+    one_iteration(tasks.at("fdd"));
+    assert(actuator_latched == (module_bits(0x15ull << 48) | lsm1_led)); // EEP, IN1 and IN3: both bridges
+    laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
+    fake_now += leds::hold_us;
     one_iteration(tasks.at("fdd"));
     assert(!actuator_latched);
 
