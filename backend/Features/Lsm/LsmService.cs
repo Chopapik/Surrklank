@@ -19,6 +19,9 @@ public sealed class LsmService(IDeviceConnection connection, StateService update
     private readonly object _sync = new();
     private LsmSnapshotDto? _snapshot;
     private int _session = -1;
+    // The drive is read once per BLE session and after a change, not with every INFO poll.
+    private int _driveSession = -1;
+    private string? _drive;
     private bool _unsupported;
 
     // Null until the connected firmware answered LSM INFO.
@@ -28,24 +31,28 @@ public sealed class LsmService(IDeviceConnection connection, StateService update
             return connection.Snapshot().Connected && _session == connection.Snapshot().Session ? _snapshot : null;
     }
 
-    // Full drive powers both coils (firmware LSM PLAY ... FULL); omitted, firmware uses wave drive.
-    public Task PlayAsync(IReadOnlyList<int> motors, double frequencyHz, int durationMs, bool fullDrive,
-        CancellationToken cancellation)
+    public Task PlayAsync(IReadOnlyList<int> motors, double frequencyHz, int durationMs, CancellationToken cancellation)
     {
         int mask = motors.Aggregate(0, (bits, motor) => bits | 1 << (motor - 1));
-        string drive = fullDrive ? " FULL" : "";
-        return SendAsync($"LSM PLAY {mask} {(uint)Math.Round(frequencyHz * 1000)} {durationMs}{drive}", cancellation);
+        return SendAsync($"LSM PLAY {mask} {(uint)Math.Round(frequencyHz * 1000)} {durationMs}", cancellation);
     }
+
+    // Stored in firmware NVS and applied to every later tone; refused while anything moves.
+    public Task SetDriveAsync(bool full, CancellationToken cancellation) =>
+        SendAsync(full ? "LSM DRIVE FULL" : "LSM DRIVE WAVE", cancellation, readDrive: true);
 
     public Task StopAsync(int? motor, CancellationToken cancellation) =>
         SendAsync(motor is null ? "LSM STOPALL" : $"LSM STOP {motor}", cancellation);
 
-    private async Task SendAsync(string command, CancellationToken cancellation)
+    private async Task SendAsync(string command, CancellationToken cancellation, bool readDrive = false)
     {
         using var operation = await connection.ReserveAsync("lsm_command", cancellation);
         var reply = await operation.SendCommandAsync(command, cancellation);
         if (reply == "ERR COMMAND")
             throw new InvalidOperationException("Firmware does not support LSM; upload the current firmware");
+        if (readDrive)
+            lock (_sync)
+                _driveSession = -1;
         await RefreshAsync(operation, cancellation);
         if (reply != "LSM OK")
             throw new InvalidOperationException(reply switch
@@ -53,6 +60,8 @@ public sealed class LsmService(IDeviceConnection connection, StateService update
                 "ERR LSM BUSY" => "LSM needs ATX ON with PWR_OK and service mode off",
                 "ERR LSM FAULT" => "A chosen slot reports a DRV8833 fault, or its actuator module does not answer",
                 "ERR LSM INVALID" => "Invalid LSM command or value out of range",
+                "ERR LSM ACTIVE" => "Stop every FDD, LSM and HDD before changing the coil drive",
+                "ERR LSM STORAGE" => "The coil drive could not be stored on the ESP32",
                 _ => reply
             });
     }
@@ -65,10 +74,25 @@ public sealed class LsmService(IDeviceConnection connection, StateService update
         if (text.StartsWith('{'))
             snapshot = JsonSerializer.Deserialize<LsmSnapshotDto>(text, StateService.JsonOptions)
                 ?? throw new InvalidOperationException("Invalid LSM INFO reply");
+        bool readDrive;
+        lock (_sync)
+            readDrive = snapshot is not null && _driveSession != session;
+        string? drive = null;
+        if (readDrive)
+        {
+            // Firmware without LSM DRIVE answers ERR LSM INVALID; the drive stays unknown.
+            var reply = await operation.SendCommandAsync("LSM DRIVE", cancellation);
+            drive = reply switch { "LSM DRIVE WAVE" => "wave", "LSM DRIVE FULL" => "full", _ => null };
+        }
         lock (_sync)
         {
+            if (readDrive)
+            {
+                _drive = drive;
+                _driveSession = session;
+            }
             _session = session;
-            _snapshot = snapshot;
+            _snapshot = snapshot is null ? null : snapshot with { Drive = _drive };
             _unsupported = snapshot is null;
         }
         updates.Publish();

@@ -280,7 +280,7 @@ describe('Surrklank interface', () => {
     const lsm: LsmSnapshot = { lsm: [
       { ...idle, state: 'playing', frequency_hz: 220, duration_ms: 2000, elapsed_ms: 500, steps: 110 },
       { ...idle, state: 'error', error: 'fault' }, idle, idle,
-    ] };
+    ], drive: 'wave' };
     act(() => socket.receive(connected, idleFirmware, null, lsm));
     expect(screen.getByText('Gra · 220 Hz · 500/2000 ms')).toBeTruthy();
     expect(screen.getByText('Błąd · błąd DRV8833 (ULT) albo moduł nie odpowiada')).toBeTruthy();
@@ -290,17 +290,24 @@ describe('Surrklank interface', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Hz LSM' }), { target: { value: '110' } });
     fireEvent.click(start());
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/play' &&
-      init?.body === JSON.stringify({ motors: [1, 3], frequency_hz: 110, duration_ms: 2000, drive: 'wave' }))).toBe(true));
+      init?.body === JSON.stringify({ motors: [1, 3], frequency_hz: 110, duration_ms: 2000 }))).toBe(true));
     // A row's own Start plays that motor alone, whatever is checked.
     fireEvent.click(screen.getByRole('button', { name: 'Start LSM 2' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/play' &&
-      init?.body === JSON.stringify({ motors: [2], frequency_hz: 110, duration_ms: 2000, drive: 'wave' }))).toBe(true));
-    // Two-coil experiment: the drive goes with the start, and a heat warning shows.
-    fireEvent.change(screen.getByRole('combobox', { name: 'Cewki LSM' }), { target: { value: 'full' } });
+      init?.body === JSON.stringify({ motors: [2], frequency_hz: 110, duration_ms: 2000 }))).toBe(true));
+    // The coil drive is a stored setting in Ustawienia zaawansowane, locked while a motor plays.
+    const coils = () => screen.getByRole('combobox', { name: 'Cewki LSM' }) as HTMLSelectElement;
+    expect(coils().value).toBe('wave');
+    expect(coils().disabled).toBe(true); // LSM 1 plays
+    const stopped: LsmSnapshot = { ...lsm, lsm: lsm.lsm.map((motor) => ({ ...motor, state: 'stopped' })) };
+    act(() => socket.receive(connected, idleFirmware, null, stopped));
+    fireEvent.change(coils(), { target: { value: 'full' } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/drive' &&
+      init?.method === 'PUT' && init?.body === JSON.stringify({ drive: 'full' }))).toBe(true));
+    act(() => socket.receive(connected, idleFirmware, null, { ...stopped, drive: 'full' }));
+    expect(coils().value).toBe('full');
     expect(screen.getByText(/2 cewki naraz/)).toBeTruthy();
-    fireEvent.click(start());
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/play' &&
-      init?.body === JSON.stringify({ motors: [1, 3], frequency_hz: 110, duration_ms: 2000, drive: 'full' }))).toBe(true));
+    act(() => socket.receive(connected, idleFirmware, null, lsm));
     fireEvent.click(screen.getByRole('button', { name: 'Stop LSM 1' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/stop' &&
       init?.body === JSON.stringify({ motor: 1 }))).toBe(true));

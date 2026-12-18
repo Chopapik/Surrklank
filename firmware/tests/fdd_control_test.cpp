@@ -15,6 +15,7 @@ void release_instruments() {}
 uint8_t stored_select[fdd::count] = {1, 1, 0, 1, 1, 1, 1, 2};
 bool storage_fails = false;
 uint8_t stored_reversed = 0x80;
+lsm::Drive stored_lsm_drive = lsm::Drive::wave;
 namespace drive_settings {
 void load(fdd::Line (&lines)[fdd::count]) {
     for (int i = 0; i < fdd::count; ++i)
@@ -32,6 +33,13 @@ esp_err_t store_hdd_reversed(hdd::Mask reversed) {
     if (storage_fails)
         return ESP_ERR_NO_MEM;
     stored_reversed = reversed;
+    return ESP_OK;
+}
+lsm::Drive load_lsm_drive() { return stored_lsm_drive; }
+esp_err_t store_lsm_drive(lsm::Drive drive) {
+    if (storage_fails)
+        return ESP_ERR_NO_MEM;
+    stored_lsm_drive = drive;
     return ESP_OK;
 }
 }
@@ -409,11 +417,21 @@ int main() {
     assert(!lsm_engine.active() && lsm_engine.motors[3].error == lsm::Error::power_lost);
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM BUSY"));
-    // Optional drive token: FULL and WAVE are accepted, anything else is invalid.
-    laboratory::lsm_command("LSM PLAY 1 100000 1000 SLOW", wide, sizeof(wide));
-    assert(!strcmp(wide, "ERR LSM INVALID"));
-    laboratory::lsm_command("LSM PLAY 1 100000 1000 FULLX", wide, sizeof(wide));
-    assert(!strcmp(wide, "ERR LSM INVALID"));
+    // LSM DRIVE: a stored setting, readable and settable also without a live bus.
+    laboratory::lsm_command("LSM DRIVE", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM DRIVE WAVE"));
+    for (const char *bad : {"LSM DRIVE SLOW", "LSM DRIVE FULLX", "LSM DRIVE FULL X", "LSM PLAY 1 100000 1000 FULL"}) {
+        laboratory::lsm_command(bad, wide, sizeof(wide));
+        assert(!strcmp(wide, "ERR LSM INVALID"));
+    }
+    storage_fails = true;
+    laboratory::lsm_command("LSM DRIVE FULL", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM STORAGE") && stored_lsm_drive == lsm::Drive::wave);
+    storage_fails = false;
+    laboratory::lsm_command("LSM DRIVE FULL", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM OK") && stored_lsm_drive == lsm::Drive::full);
+    laboratory::lsm_command("LSM DRIVE", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM DRIVE FULL"));
     // Worst-case LSM INFO stays within the 512-byte FFF1 reply.
     for (auto &motor : lsm_engine.motors) {
         motor.elapsed = 60000;
@@ -424,8 +442,11 @@ int main() {
     rails_up = true;
     one_iteration(tasks.at("fdd"));
     assert(!actuator_latched);
-    laboratory::lsm_command("LSM PLAY 1 100000 1000 FULL", wide, sizeof(wide));
+    // The stored FULL setting applies to the next tone; changing it while a motor plays is refused.
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "LSM OK") && lsm_engine.motors[0].drive == lsm::Drive::full);
+    laboratory::lsm_command("LSM DRIVE WAVE", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM ACTIVE") && stored_lsm_drive == lsm::Drive::full);
     one_iteration(tasks.at("fdd"));
     fake_now += lsm::wake_us;
     one_iteration(tasks.at("fdd"));
@@ -434,6 +455,8 @@ int main() {
     fake_now += leds::hold_us;
     one_iteration(tasks.at("fdd"));
     assert(!actuator_latched);
+    laboratory::lsm_command("LSM DRIVE WAVE", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM OK") && stored_lsm_drive == lsm::Drive::wave);
 
     // HDD coils: refused on ULT faults and bad text, excluded with service mode.
     actuator_inputs[0] = 0x0e; // module 1 M1 (HDD 1 and 2) ULT LOW

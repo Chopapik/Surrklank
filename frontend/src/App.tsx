@@ -7,6 +7,7 @@ import { describeActuators } from './features/atx/power';
 import { ServiceSection } from './features/service/ServiceSection';
 import { HddSection } from './features/hdd/HddSection';
 import { LsmSection } from './features/lsm/LsmSection';
+import { AdvancedSettingsSection } from './features/settings/AdvancedSettingsSection';
 import { controlStyle, preStyle, sectionStyle } from './shared/ui/styles';
 import { firmwareStageLabel, lastFirmwareAt } from './features/firmware/firmwareStage';
 
@@ -108,6 +109,8 @@ export function App() {
         ))}
         {drives.error && <p role="alert">{drives.error}</p>}
       </section>
+
+      <AdvancedSettingsSection busy={busy} />
 
       <ServiceSection busy={busy} fddCount={laboratory.devices.length} />
 
