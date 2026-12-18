@@ -28,10 +28,13 @@ public sealed class LsmService(IDeviceConnection connection, StateService update
             return connection.Snapshot().Connected && _session == connection.Snapshot().Session ? _snapshot : null;
     }
 
-    public Task PlayAsync(IReadOnlyList<int> motors, double frequencyHz, int durationMs, CancellationToken cancellation)
+    // Full drive powers both coils (firmware LSM PLAY ... FULL); omitted, firmware uses wave drive.
+    public Task PlayAsync(IReadOnlyList<int> motors, double frequencyHz, int durationMs, bool fullDrive,
+        CancellationToken cancellation)
     {
         int mask = motors.Aggregate(0, (bits, motor) => bits | 1 << (motor - 1));
-        return SendAsync($"LSM PLAY {mask} {(uint)Math.Round(frequencyHz * 1000)} {durationMs}", cancellation);
+        string drive = fullDrive ? " FULL" : "";
+        return SendAsync($"LSM PLAY {mask} {(uint)Math.Round(frequencyHz * 1000)} {durationMs}{drive}", cancellation);
     }
 
     public Task StopAsync(int? motor, CancellationToken cancellation) =>

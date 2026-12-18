@@ -1,5 +1,6 @@
 #include "lsm_engine.h"
 #include <cassert>
+#include <cstring>
 
 namespace {
 actuator::Frame bit(int slot, int pin) { return actuator::Frame::bit(actuator::bit(slot, pin)); }
@@ -79,5 +80,24 @@ int main() {
     engine.power_lost();
     assert(engine.motors[1].phase == Phase::error && engine.motors[1].error == lsm::Error::power_lost);
     assert(!engine.frame() && !engine.active());
+
+    // Full drive (two-coil experiment): both bridges after the wake, A+B+, then
+    // A-B+, A-B-, A+B-, A+B+ on the same cadence as wave drive.
+    engine = lsm::Engine{};
+    assert(engine.start(1, 100000, 1000, 0, now, lsm::Drive::full));
+    assert(engine.motors[0].drive == lsm::Drive::full && !strcmp(lsm::name(engine.motors[0].drive), "full"));
+    assert(engine.tick(now, 0) && engine.frame() == bit(8, 4));
+    assert(engine.tick(now + lsm::wake_us, 0));
+    assert(engine.frame() == (bit(8, 4) | bit(8, 0) | bit(8, 2)));
+    const int full[][2] = {{1, 2}, {1, 3}, {0, 3}, {0, 2}};
+    due = now + lsm::wake_us + 5000;
+    for (const auto &pair : full) {
+        assert(engine.tick(due, 0));
+        assert(engine.frame() == (bit(8, 4) | bit(8, pair[0]) | bit(8, pair[1])));
+        due += 5000;
+    }
+    // A later start without a drive is wave again.
+    assert(engine.start(1, 100000, 1000, 0, due));
+    assert(engine.motors[0].drive == lsm::Drive::wave);
     return 0;
 }

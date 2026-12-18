@@ -290,11 +290,17 @@ describe('Surrklank interface', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Hz LSM' }), { target: { value: '110' } });
     fireEvent.click(start());
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/play' &&
-      init?.body === JSON.stringify({ motors: [1, 3], frequency_hz: 110, duration_ms: 2000 }))).toBe(true));
+      init?.body === JSON.stringify({ motors: [1, 3], frequency_hz: 110, duration_ms: 2000, drive: 'wave' }))).toBe(true));
     // A row's own Start plays that motor alone, whatever is checked.
     fireEvent.click(screen.getByRole('button', { name: 'Start LSM 2' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/play' &&
-      init?.body === JSON.stringify({ motors: [2], frequency_hz: 110, duration_ms: 2000 }))).toBe(true));
+      init?.body === JSON.stringify({ motors: [2], frequency_hz: 110, duration_ms: 2000, drive: 'wave' }))).toBe(true));
+    // Two-coil experiment: the drive goes with the start, and a heat warning shows.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Cewki LSM' }), { target: { value: 'full' } });
+    expect(screen.getByText(/2 cewki naraz/)).toBeTruthy();
+    fireEvent.click(start());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/play' &&
+      init?.body === JSON.stringify({ motors: [1, 3], frequency_hz: 110, duration_ms: 2000, drive: 'full' }))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Stop LSM 1' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/lsm/stop' &&
       init?.body === JSON.stringify({ motor: 1 }))).toBe(true));

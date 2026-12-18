@@ -448,6 +448,14 @@ at the same time.
 - Wave drive: one bridge at a time, A+, B+, A−, B−, on an absolute cadence, because DRV8833 modules have no current limit and wave
   drive halves coil dissipation of two-phase drive; a bare motor needs no
   torque. Coil heating at 5 V over a 60 s tone is not measured.
+- `FULL` after `LSM PLAY` selects two-phase full step for that tone: both
+  bridges on, A+B+, A−B+, A−B−, A+B−, as the archived electromechanical-midi
+  `Sled` drove them, because every LSM motor sounded gritty at the same moments
+  on a 200 Hz tone (user observation, 2026-12-18) and one hypothesis is rotor
+  ringing under wave drive. It is a listening experiment: twice the coil
+  dissipation with no current limit, two steps per period kept, pitch under FULL
+  not checked with a tuner. `LSM INFO` does not report the drive, because the
+  worst-case reply would exceed 512 bytes; the web page shows the chosen one.
 - EEP rises first with every IN LOW; the first coil follows after the 1 ms
   DRV8833 wake time and the first step one period later, because energizing a
   coil during the wake made the wake ULT glitch above far more frequent (LSM

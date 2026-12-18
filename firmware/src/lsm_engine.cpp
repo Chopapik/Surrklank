@@ -7,6 +7,9 @@ namespace {
 // limit and a bare motor needs no torque. Values are DRV8833 IN pins (0 IN1 ...
 // 3 IN4): IN1 HIGH drives bridge A forward, IN2 HIGH reverse.
 constexpr int coil_pins[4] = {0, 2, 1, 3};
+// Full step: both bridges on, one reverses per step, A+B+, A-B+, A-B-, A+B-,
+// turning the same way as the wave sequence.
+constexpr int full_pins[4][2] = {{0, 2}, {1, 2}, {1, 3}, {0, 3}};
 } // namespace
 
 Mask faulted(int faults) {
@@ -23,7 +26,7 @@ bool Engine::active() const {
             return true;
     return false;
 }
-bool Engine::start(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int faults, int64_t now) {
+bool Engine::start(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int faults, int64_t now, Drive drive) {
     if (!selected || selected >= (1u << count) || rate_mhz < min_rate_mhz || rate_mhz > max_rate_mhz ||
         duration_ms < 1 || duration_ms > max_duration_ms || faults < 0 || (faulted(faults) & selected))
         return false;
@@ -41,6 +44,7 @@ bool Engine::start(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int f
         motor.duration = duration_ms;
         motor.started = now;
         motor.period = period;
+        motor.drive = drive;
         // nSLEEP first; the first coil follows the wake time and the first step one period later.
         motor.due = now + wake_us;
     }
@@ -117,8 +121,14 @@ actuator::Frame Engine::frame() const {
             continue; // asleep and coasting
         const int slot = actuator::lsm_slot[i];
         bits |= actuator::Frame::bit(actuator::bit(slot, 4));
-        if (motors[i].energized)
+        if (!motors[i].energized)
+            continue;
+        if (motors[i].drive == Drive::full) {
+            bits |= actuator::Frame::bit(actuator::bit(slot, full_pins[motors[i].coil][0]));
+            bits |= actuator::Frame::bit(actuator::bit(slot, full_pins[motors[i].coil][1]));
+        } else {
             bits |= actuator::Frame::bit(actuator::bit(slot, coil_pins[motors[i].coil]));
+        }
     }
     return bits;
 }
@@ -130,6 +140,7 @@ const char *name(Phase phase) {
     default: return "idle";
     }
 }
+const char *name(Drive drive) { return drive == Drive::full ? "full" : "wave"; }
 const char *name(Error error) {
     switch (error) {
     case Error::fault: return "fault";

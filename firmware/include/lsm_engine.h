@@ -21,6 +21,11 @@ constexpr int64_t wake_us = 1000;
 using Mask = uint8_t;
 
 enum class Phase : uint8_t { idle, playing, stopped, error };
+// Coil drive of a tone: wave (one bridge at a time) or full (both bridges,
+// two-phase full step, as the archived electromechanical-midi Sled did).
+// Full is a listening experiment: it doubles coil dissipation and DRV8833
+// modules have no current limit, so wave stays the default.
+enum class Drive : uint8_t { wave, full };
 enum class Error : uint8_t { none, fault, power_lost };
 
 struct Motor {
@@ -28,6 +33,7 @@ struct Motor {
     Error error = Error::none;
     uint32_t sequence = 0, rate = 0, duration = 0, elapsed = 0, steps = 0;
     uint8_t coil = 0;
+    Drive drive = Drive::wave;
     // Bridges stay off until the DRV8833 has woken; `started` is when nSLEEP rose.
     bool energized = false;
     int64_t started = 0, due = 0, period = 0;
@@ -42,7 +48,8 @@ class Engine {
     // Starts every motor in `motors` together; a playing one restarts. Refused
     // as a whole when the mask, rate or duration is invalid, or when the slot of
     // a selected motor reports a ULT fault (`faults`: bit k = actuator slot k).
-    bool start(Mask motors, uint32_t rate_mhz, uint32_t duration_ms, int faults, int64_t now);
+    bool start(Mask motors, uint32_t rate_mhz, uint32_t duration_ms, int faults, int64_t now,
+               Drive drive = Drive::wave);
     void stop(int motor);
     void stop_all();
     // Bus power ended (ATX OFF or PWR_OK lost): playing motors end in error.
@@ -63,4 +70,5 @@ class Engine {
 Mask faulted(int faults);
 const char *name(Phase phase);
 const char *name(Error error);
+const char *name(Drive drive);
 } // namespace lsm
