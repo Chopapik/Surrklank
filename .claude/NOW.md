@@ -9,9 +9,10 @@ Done (branch `refactor/three-layer-firmware`, not merged):
 - Layers, rules and reasons: docs/FIRMWARE.md#firmware-layers. Build and all
   firmware/tests pass offline.
 In progress: nothing half-made in code.
-Next step: with the user's upload authorization, flash the branch (ATX OFF during upload),
-  then by ear: LAB FDD batch, LSM PLAY, HDD PLAY/HIT/BEAT, SVC ON/OFF, panel STOP, and that
-  ATX OFF is refused while an LSM tone plays. Then merge without squashing.
+- Flashed over USB 2026-12-19 with ATX OFF and PWR_OK LOW: identity `68d21383…` (branch at
+  87a0efe), BLE reconnected and INFO reads (panel present, select lines from NVS).
+Next step: user checks by ear: LAB FDD batch, LSM PLAY, HDD PLAY/HIT/BEAT, SVC ON/OFF, panel
+  STOP, and ATX OFF refused while an LSM tone plays. If all good, merge without squashing.
 After that: Music player design (song upload once, ESP32 plays and reports): decide how the
   player schedules notes (HDD beat may become a song on that scheduler) and how it prepares FDD.
 Also open:
@@ -25,7 +26,7 @@ Also open:
 Dead ends:
 - Longer direction guard (15 ms) and an 8-pulse release limit did not fix FDD 6.
 - Steps at the requested rate sounded an octave low on LSM: now two steps per period.
-Waiting for user: upload authorization for the by-ear check.
+Waiting for user: by-ear check results on image `68d21383…`.
 Unverified: the whole refactor on hardware; LSM pitch and coil heating; BLE disconnect ending
   service mode; FDD module 3 not built; whether ULT can fault while EEP holds a driver asleep.
 Read first: docs/FIRMWARE.md (Firmware layers, LSM/HDD Laboratory), firmware/include/instruments.h,
