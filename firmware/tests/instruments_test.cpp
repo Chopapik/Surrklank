@@ -553,6 +553,8 @@ int main() {
     one_iteration(tasks.at("motion"));
     assert(!actuator_latched);
 
+    // The ATX instruments lock covers LSM and HDD as well as FDD, and ends only
+    // when every instrument is idle.
     const auto run_until_idle = [] {
         for (int pass = 0; pass < 200 && (lsm_engine.active() || hdd_engine.active() || fdd_engine.busy()); ++pass) {
             fake_now += 10000;
@@ -562,7 +564,26 @@ int main() {
         assert(!lsm_engine.active() && !hdd_engine.active() && !fdd_engine.busy());
     };
     using instruments::Mode;
-    assert(instruments::owner() == Mode::idle);
+    assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM OK") && instruments_claimed && instruments::owner() == Mode::laboratory);
+    laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK"));
+    laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
+    one_iteration(tasks.at("motion"));
+    assert(hdd_engine.active() && instruments_claimed); // the HDD hit still holds it
+    run_until_idle();
+    assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    // OTA preparation holds ATX: LSM and HDD starts are refused like LAB BEGIN.
+    maintenance = true;
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM BUSY"));
+    laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR HDD BUS"));
+    laboratory::command("LAB BEGIN 13 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LAB BUSY OR INVALID"));
+    assert(!instruments_claimed && instruments::owner() == Mode::idle && !lsm_engine.active());
+    maintenance = false;
     // Service owns the instruments: Laboratory starts are refused, stops are not.
     service_mode::command("SVC ON", wide, sizeof(wide));
     assert(!strcmp(wide, "SVC OK") && instruments::owner() == Mode::service);
@@ -587,7 +608,7 @@ int main() {
     instruments::stop_all();
     assert(!lsm_engine.active() && hdd_engine.drives[1].phase != hdd::Phase::playing);
     run_until_idle();
-    assert(instruments::owner() == Mode::idle && !actuator_latched);
+    assert(!instruments_claimed && instruments::owner() == Mode::idle && !actuator_latched);
 
     // Every 1-300 Hz request and every equal-tempered note C1-D4 keeps equal
     // STEP intervals: no alternation between the two neighbouring 100 us values.

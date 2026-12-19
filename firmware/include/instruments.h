@@ -26,8 +26,9 @@ enum class Result : uint8_t { ok, invalid, bus, busy, fault, load, active, stora
 esp_err_t init();
 Mode owner();
 
-// Mode calls. Each takes motion::Guard itself. FDD BEGIN claims the ATX
-// instruments lock until the FDD drives are idle. Stops work in any mode.
+// Mode calls. Each takes motion::Guard itself. Every start claims the ATX
+// instruments lock; it is released when every instrument is idle, so ATX OFF
+// and OTA preparation wait for the last tone. Stops work in any mode.
 Result lsm_play(Mode mode, lsm::Mask motors, uint32_t rate_mhz, uint32_t duration_ms);
 void lsm_stop(int motor);
 void lsm_stop_all();
@@ -100,7 +101,7 @@ void tick_bench(int64_t now, int faults);
 void tick_fdd(int64_t now, fdd::DriveMask track0);
 // Advances LSM and HDD; returns the actuator module frame (bench frame in service).
 actuator::Frame tick_actuators(int64_t now, int faults);
-// Records FDD history, ends the ATX lock and the owner when idle and
+// Records FDD history, ends the ATX lock and the owner when nothing plays and
 // queues FDD reports. True when the report task should wake (after the guard).
 bool after_pass(int64_t now);
 void wake_reporter();

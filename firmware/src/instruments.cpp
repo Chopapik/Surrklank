@@ -126,10 +126,9 @@ bool any_active() {
 void settle() {
     for (int i = 0; i < fdd::count; ++i)
         history.observe(i + 1, fdd_engine.drives[i].state, esp_timer_get_time());
-    if (!fdd_engine.busy())
-        atx::release_instruments();
     if (!instruments_idle())
         return;
+    atx::release_instruments();
     const Mode mode = owner_mode;
     if ((mode == Mode::laboratory || mode == Mode::player) && !fdd_engine.pending)
         owner_mode = Mode::idle;
@@ -141,12 +140,6 @@ bool may_start(Mode mode) {
     const Mode current = owner_mode;
     return mode != Mode::idle && mode != Mode::service && motion::powered() && !motion::bus_test_active() &&
            (current == Mode::idle || current == mode);
-}
-// Takes the ownership; call after may_start(). LSM and HDD play without the
-// ATX instruments lock.
-bool own(Mode mode) {
-    owner_mode = mode;
-    return true;
 }
 // Takes the ATX instruments lock and the ownership; call after may_start().
 bool claim(Mode mode) {
@@ -186,7 +179,8 @@ Result instruments::lsm_play(Mode mode, lsm::Mask motors, uint32_t rate_mhz, uin
     const int faults = motion::faults();
     if (faults < 0 || (lsm::faulted(faults) & motors))
         return Result::fault; // ULT LOW: driver fault, or no actuator module answering
-    own(mode);
+    if (!claim(mode))
+        return Result::bus;
     const bool started = lsm_engine.start(motors, rate_mhz, duration_ms, faults, esp_timer_get_time(), lsm_coil_drive);
     settle();
     return started ? Result::ok : Result::invalid;
@@ -217,7 +211,7 @@ Result instruments::set_lsm_drive(lsm::Drive drive) {
 
 Result instruments::hdd_play(Mode mode, hdd::Mask drives, uint32_t rate_mhz, uint32_t duration_ms) {
     motion::Guard guard;
-    if (!may_start(mode) || !own(mode))
+    if (!may_start(mode) || !claim(mode))
         return Result::bus;
     const Result result = from(hdd_engine.play(drives, rate_mhz, duration_ms, motion::faults(), esp_timer_get_time()));
     settle();
@@ -225,7 +219,7 @@ Result instruments::hdd_play(Mode mode, hdd::Mask drives, uint32_t rate_mhz, uin
 }
 Result instruments::hdd_hit(Mode mode, hdd::Mask drives) {
     motion::Guard guard;
-    if (!may_start(mode) || !own(mode))
+    if (!may_start(mode) || !claim(mode))
         return Result::bus;
     const Result result = from(hdd_engine.hit(drives, motion::faults(), esp_timer_get_time()));
     settle();
@@ -233,7 +227,7 @@ Result instruments::hdd_hit(Mode mode, hdd::Mask drives) {
 }
 Result instruments::hdd_beat(Mode mode, uint32_t bpm, uint32_t bars, const uint16_t (&pattern)[hdd::count]) {
     motion::Guard guard;
-    if (!may_start(mode) || !own(mode))
+    if (!may_start(mode) || !claim(mode))
         return Result::bus;
     const Result result = from(hdd_engine.start_beat(bpm, bars, pattern, motion::faults(), esp_timer_get_time()));
     settle();
