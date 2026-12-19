@@ -111,7 +111,7 @@ void show_stop(int64_t) { ++stops; }
 void show_notice(int64_t) { ++notices; }
 void update(const Status& status, int64_t) { ++updates; lastStatus=status; }
 }
-int stopAll=0, lsmStopAll=0, hddStopAll=0;
+int stopAll=0;
 namespace atx {
 bool is_on() { return atxOn; }
 void set_panel(bool present) { panelReady=present; }
@@ -121,19 +121,14 @@ Link currentLink=Link::advertising;
 Link link() { return currentLink; }
 int rssi() { return -65; }
 }
-namespace laboratory {
-void command(const char* text, char* reply, size_t capacity) {
-    assert(!strcmp(text,"LAB STOPALL")); ++stopAll; snprintf(reply,capacity,"LAB OK"); }
-void lsm_command(const char* text, char* reply, size_t capacity) {
-    assert(!strcmp(text,"LSM STOPALL")); ++lsmStopAll; snprintf(reply,capacity,"LSM OK"); }
-void hdd_command(const char* text, char* reply, size_t capacity) {
-    assert(!strcmp(text,"HDD STOPALL")); ++hddStopAll; snprintf(reply,capacity,"HDD OK"); }
+namespace instruments {
+void stop_all() { ++stopAll; }
 }
 std::vector<std::pair<int,uint32_t>> events;
 void receive(uint8_t button, uint32_t sequence) { events.push_back({button,sequence}); }
 uint8_t pressing(int button) { return static_cast<uint8_t>(~(1u << (button-1))); }
 void reset() { answers=true; gpioaLevel=0xff; gpioaAfterDelay.clear(); memset(registers,0,sizeof(registers));
-    available=false; pressed=0; sequence=0; ticks=0; beat=0; written=-1; events.clear(); stopAll=0; lsmStopAll=0; hddStopAll=0; panelReady=false;
+    available=false; pressed=0; sequence=0; ticks=0; beat=0; written=-1; events.clear(); stopAll=0; panelReady=false;
     stops=0; notices=0; externalLevel=1; internalLevel=1; pullUpEnabled=0; linesShorted=false; drivenLowPin=-1; }
 int main() {
     panel::set_listener(receive);
@@ -149,41 +144,41 @@ int main() {
     assert(taskCore==0 && interruptType==2 && isrHandler);
     // STOP: local STOP ALL, then the FFF2 report; release reports nothing.
     gpioaLevel=pressing(panel::stop);
-    service(true);
-    assert(stopAll==1 && lsmStopAll==1 && hddStopAll==1 && events.size()==1 && events[0].first==3 && events[0].second==1);
+    poll_panel(true);
+    assert(stopAll==1 && events.size()==1 && events[0].first==3 && events[0].second==1);
     assert(stops==1 && notices==0);
     gpioaLevel=0xff;
-    service(true);
+    poll_panel(true);
     assert(events.size()==1);
     // PLAY, PREV and NEXT are only reported; a spare input reports code 5.
     for (int button : {int(panel::play), int(panel::prev), int(panel::next), 5}) {
-        gpioaLevel=pressing(button); service(true); gpioaLevel=0xff; service(true);
+        gpioaLevel=pressing(button); poll_panel(true); gpioaLevel=0xff; poll_panel(true);
     }
     assert(stopAll==1 && events.size()==5 && events[4].first==5 && events[4].second==5);
     assert(notices==3 && stops==1); // spare inputs show nothing
     // A bounce that settles released is not a press.
     gpioaAfterDelay={0xff,0xff};
     gpioaLevel=pressing(panel::play);
-    service(true);
+    poll_panel(true);
     assert(events.size()==5);
     // A press that appears inside the settle window is still caught.
     gpioaLevel=0xff;
     gpioaAfterDelay={pressing(panel::next),pressing(panel::next)};
-    service(true);
+    poll_panel(true);
     assert(events.size()==6 && events[5].first==4);
-    gpioaLevel=0xff; gpioaAfterDelay.clear(); service(true);
+    gpioaLevel=0xff; gpioaAfterDelay.clear(); poll_panel(true);
     // LEDs: ATX ON follows the request; the ESP LED flashes for one 100 ms
     // tick every 2 s whatever the BLE link, which moved to the OLED.
     atxOn=true; ticks=0; beat=0;
     std::vector<int> esp;
-    for (int i=0;i<40;++i) { service(false); assert(registers[0x15]&1); esp.push_back(registers[0x15]&2 ? 1 : 0); }
+    for (int i=0;i<40;++i) { poll_panel(false); assert(registers[0x15]&1); esp.push_back(registers[0x15]&2 ? 1 : 0); }
     int flashes=0; for (int on : esp) flashes+=on;
     assert(flashes==2 && esp[19]==1 && esp[39]==1);
     // The status bar gets the BLE link and RSSI on every tick.
     assert(lastStatus.link==panel_display::Link::advertising && lastStatus.rssi==-65);
     // Without changes only the 0.5 s heartbeat (and the flash edges) write.
-    beat=1; ticks=0; service(false); // flash ends
-    const unsigned before=olatbWrites; for (int i=0;i<10;++i) service(false);
+    beat=1; ticks=0; poll_panel(false); // flash ends
+    const unsigned before=olatbWrites; for (int i=0;i<10;++i) poll_panel(false);
     assert(olatbWrites-before==2);
     // Without an OLED the panel still works; drawing is the display's concern.
     reset(); displayAnswers=false;
@@ -192,14 +187,14 @@ int main() {
     // Held at startup is not a press.
     reset(); gpioaLevel=pressing(panel::next);
     assert(panel::init()==ESP_OK && panel::present());
-    service(true);
+    poll_panel(true);
     assert(events.empty());
     // Lost while running: the heartbeat write fails, panel I/O stops until
     // restart, ATX permission from startup stays.
     answers=false; ticks=4;
-    service(false);
+    poll_panel(false);
     assert(!panel::present() && panelReady);
-    const unsigned after=transfers; service(true); service(false);
+    const unsigned after=transfers; poll_panel(true); poll_panel(false);
     assert(transfers==after);
     // Without the mainboard pull-ups the internal one still carries the panel
     // at 10 kHz, instead of declaring it missing.

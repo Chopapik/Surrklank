@@ -106,13 +106,44 @@ Maintenance events and PlatformIO output are written outside Git under the
 system temporary directory's `surrklank-idf/`. Firmware does not enable Secure
 Boot, flash encryption, signed-image authorization or anti-replay protection,
 and does not change eFuses. Private legacy signing keys remain outside Git.
-Maintenance is rejected while Laboratory owns instruments; OTA START also
-checks this firmware lock. Stop and finish parking before maintenance.
+Maintenance is rejected while any instrument plays (the ATX lock in
+[Firmware layers](#firmware-layers)); OTA START also checks this firmware lock.
+Stop and finish parking before maintenance.
+
+## Firmware layers
+
+The firmware has three layers, so a new mode (the future Music player) reuses
+the instruments instead of copying their checks:
+
+| Layer | Files | Owns |
+|---|---|---|
+| Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`) | FFF1 text to instrument calls and back to the reply text |
+| Instruments | `instruments.cpp` over `fdd_engine`, `lsm_engine`, `hdd_engine`, `service_bench` | the engines, the start gate, the instruments owner, the ATX lock, stored drive settings, FDD reports and history |
+| Platform | `motion_bus.cpp`, `atx_power`, `ble_connection`, `ota_update`, `drive_settings`, `led_boards` | 595/165 bus, motion task, bus power, ULT faults, LEDs, BLE, OTA |
+
+- Calls go down only: modes call `instruments::`, never an engine, because a
+  second copy of the start gate in another mode would drift from the first.
+  The motion task calls the instrument hooks (`tick_fdd`, `tick_actuators`,
+  `after_pass`) each pass.
+- The start gate (`instruments.cpp`) needs a live bus, no bring-up test, a
+  mode that may own the instruments, no ULT fault on an LSM slot, and the ATX
+  lock. Stops pass no gate and work in any mode.
+- One owner at a time: `idle`, `laboratory`, `player` (reserved, unused) or
+  `service`. Laboratory owns while something plays and returns to `idle` when
+  every instrument is idle; Service owns from `SVC ON` to `SVC OFF`, bus power
+  loss or BLE disconnect.
+- Every start (FDD BEGIN, LSM PLAY, HDD PLAY/HIT/BEAT) claims the ATX
+  instruments lock and it ends only when every instrument is idle, so ATX OFF
+  and OTA preparation wait for the last tone of any instrument.
+- `motion::Guard` is one recursive lock over everything the motion task
+  touches, because service mode composes several instrument calls under one
+  guard for a whole command.
 
 ## FDD Laboratory
 
 `fdd_engine.cpp` owns platform-independent drive state and pulse scheduling;
-`fdd_control.cpp` owns the ESP-IDF task, GPIO and 595/165 transfer. One scheduler
+`motion_bus.cpp` owns the ESP-IDF task, GPIO and 595/165 transfer, and
+`instruments.cpp` drives the engine from it. One scheduler
 maintains a full FDD output frame, preserving the other drives when one
 changes. The implemented mapping is the PCB module wiring in
 [WIRING.md](WIRING.md): three chained FDD modules (FDD 1-12) form a 72-bit 595
@@ -208,7 +239,7 @@ The wait sits before the sensor read and both frame writes, so every STEP
 gets the same fixed latch offset and intervals stay equal with three modules
 too. One STEP iteration, however, now takes about 0.3 ms of register work
 plus up to 0.15 ms of waiting (450 us from wake to end on the fake clock of
-`test_fdd_control.py`, counting only the configured delays), because 72-bit
+`test_instruments.py`, counting only the configured delays), because 72-bit
 frames are shifted twice and 24 sensor bits read. CPU1 therefore serves
 roughly 2,000-3,000 separate STEP events per second: 12 drives at 300 Hz
 (3,600 events per second) would exceed it and fault on late work, while
@@ -354,8 +385,9 @@ References: [Espressif BLE OTA example](https://github.com/espressif/esp-iot-sol
 Service mode is a deliberate bring-up tool: the user drives module outputs by
 hand and reads raw inputs to find where a signal stops, at their own risk.
 `service_bench.cpp` holds the platform-independent state (host test
-`tests/test_service_bench.py`); `fdd_control.cpp` applies it inside the motion
-task, which owns the frames, GPIO and mutex. Commands are in
+`tests/test_service_bench.py`); `instruments.cpp` applies it inside the motion
+task (`motion_bus.cpp`, which owns the frames, GPIO and lock), and
+`service_mode.cpp` parses the commands. Commands are in
 [BLE-PROTOCOL.md](BLE-PROTOCOL.md#fff1-commands-and-replies).
 
 - Entering (`SVC ON`) needs a live bus and no active Laboratory drive or LSM motor; it is
@@ -436,7 +468,8 @@ at the same time.
   shaft one way for its whole duration and there is no homing or position.
 - `LSM PLAY <mask> <mHz> <ms>` starts every chosen motor together at one
   frequency (1–300 Hz, 1–60000 ms); a playing motor restarts. It is refused without
-  a live bus, in service mode or during BUS TEST (`ERR LSM BUSY`), and when a
+  a live bus, in service mode, during BUS TEST or OTA preparation
+  (`ERR LSM BUSY`), and when a
   chosen slot reads ULT LOW (`ERR LSM FAULT`), which also catches an actuator
   branch with no module connected, but not a module missing at the end of the
   chain (see the ULT read above). `SVC ON` is refused while a motor plays, so the two owners
@@ -509,8 +542,9 @@ landing and coil heating are still design assumptions.
 - **A tone lands softly**, because the thud of the rubber is wanted only in
   rhythm. Pushes shrink over the last 200 ms (half of a tone shorter than
   400 ms), then the bridge brakes for 300 ms: the shorted coil slows the falling
-  arm without supply current. STOP does the same from that moment. ATX OFF
-  and a driver fault cannot, so they may thud.
+  arm without supply current. STOP does the same from that moment. A PWR_OK
+  loss and a driver fault cannot, so they may thud; ATX OFF waits for the
+  landing (ATX lock).
 - **Hit** (`HDD HIT`): one push, then the bridge coasts without braking and the
   rubber slams the arm into its stop. Push time per drive (`HDD PUSH`, 1–2000 ms,
   10 ms after a restart, not stored) sets the loudness; it is time, not a
@@ -618,8 +652,8 @@ verified.
 
 ## Timestamped FDD history
 
-`laboratory_timing.h` owns a fixed 128-event ring, accessed through the engine
-mutex in `fdd_control.cpp`. It records changes of phase, direction and batch
+`laboratory_timing.h` owns a fixed 128-event ring, kept by `instruments.cpp`
+under `motion::Guard`. It records changes of phase, direction and batch
 with boot-relative microsecond timestamps. FFF1 provides clock queries and
 cursor-based replay; the motion worker performs no replay I/O. These timestamps
 are software observations, not independently measured physical transitions.

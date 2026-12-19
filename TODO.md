@@ -3,6 +3,12 @@
 Tasks for later, one or two lines each. The task in progress lives in
 `.claude/NOW.md`.
 
+## Music player
+
+- [ ] (2026-12-19) Design the Music player on `instruments::` calls (owner `player` is
+  reserved): song uploaded once, ESP32 plays and reports. Decide how it schedules notes (the HDD
+  beat may become a song on that scheduler) and how it prepares FDD.
+
 ## LSM sound
 
 - [ ] (2026-12-18) Gritty ("sand") LSM tone, clearest at 300 Hz: the same irregular pattern on
@@ -10,6 +16,17 @@ Tasks for later, one or two lines each. The task in progress lives in
   `experiment/lsm-two-coil`). Next: start LSM 1, then LSM 2 about 1 s later (per-motor Start
   buttons) and press the shaft lightly; if the grit follows each motor's own start, add a startup
   ramp (as FDD `de57bcd`), otherwise an LSM step-timing log like `FDD_CADENCE`.
+
+## Hardware faults and tests
+
+- [ ] (2026-12-19) LSM4 (module 3 M4) rare fault after a long time awake, about 1 per 15-30 s in
+  the sweep, also with no motor. Suspect M4 joints: reflow DRV pins 6/9/10, RN11 pins 4/5, U5 pin
+  14, then rerun the service-mode sweep. A scope on M4 nFAULT would settle wake glitch vs OCP.
+- [ ] (2026-12-19) HDD: one rubber type for all drives, then push-to-thud lag per drive, then a
+  per-drive lead in the beat. Still to test: `HDD DIR`, BRAKE vs COAST landing, lowest clean
+  note, coil resistance and heat; HDD 5-8 (module 2) by ear after the ULT fix.
+- [ ] (2026-12-19) Still unverified: LSM pitch and coil heating, BLE disconnect ending service
+  mode, whether ULT can fault while EEP holds a driver asleep; FDD module 3 is not built.
 
 ## Stepper ideas from electromechanical-midi
 
@@ -33,3 +50,9 @@ user report, not a measurement.
 - [ ] (2026-12-18) LSM acceleration ramp and braking, only if a carriage or load
   returns: derive each step period from the ramp while keeping exact `due` times
   (not the old tick-based accumulator, which adds pitch jitter).
+
+## Firmware
+
+- [ ] (2026-12-19) `FDD SELECT` checks only FDD activity before its NVS write, while `LSM DRIVE`
+  and `HDD DIR` check every instrument; an LSM tone could stall during the flash write. Use the
+  same "nothing moves" check in `instruments::set_fdd_select` (reply `ERR FDD BUSY`).

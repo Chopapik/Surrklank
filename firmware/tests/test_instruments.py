@@ -7,9 +7,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class FddControlTest(unittest.TestCase):
-    def test_bus_pulse_and_slow_telemetry(self):
-        with tempfile.TemporaryDirectory(prefix="surrklank-fdd-control-") as directory:
+class InstrumentsTest(unittest.TestCase):
+    def test_layers_bus_pulse_and_slow_telemetry(self):
+        with tempfile.TemporaryDirectory(prefix="surrklank-instruments-") as directory:
             root = Path(directory)
             headers = {
                 "esp_err.h": """#pragma once
@@ -60,10 +60,11 @@ inline void vTaskDelete(TaskHandle_t) {}
 """,
                 "freertos/semphr.h": """#pragma once
 using SemaphoreHandle_t = int;
-inline bool locked=false;
-inline int xSemaphoreCreateMutex() { return 1; }
-inline void xSemaphoreTake(int,int) { assert(!locked); locked=true; }
-inline void xSemaphoreGive(int) { assert(locked); locked=false; }
+// Recursive mutex: `locked` counts nested takes.
+inline int locked=0;
+inline int xSemaphoreCreateRecursiveMutex() { return 1; }
+inline void xSemaphoreTakeRecursive(int,int) { ++locked; }
+inline void xSemaphoreGiveRecursive(int) { assert(locked>0); --locked; }
 """,
                 "driver/gptimer.h": """#pragma once
 using gptimer_handle_t=int;
@@ -135,10 +136,10 @@ inline int gpio_set_direction(int,int) { return 0; }
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text)
-            binary = root / "fdd-control-test"
+            binary = root / "instruments-test"
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                             "-I", str(root), "-I", str(ROOT / "include"), "-I", str(ROOT / "src"),
-                            str(ROOT / "tests/fdd_control_test.cpp"), str(ROOT / "src/fdd_engine.cpp"), str(ROOT / "src/service_bench.cpp"),
+                            str(ROOT / "tests/instruments_test.cpp"), str(ROOT / "src/fdd_engine.cpp"), str(ROOT / "src/service_bench.cpp"),
                             str(ROOT / "src/lsm_engine.cpp"), str(ROOT / "src/hdd_engine.cpp"), str(ROOT / "src/led_boards.cpp"), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 

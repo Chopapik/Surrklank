@@ -1,14 +1,25 @@
-#include "fdd_control.cpp"
+// One translation unit: the test reaches the internals of every layer.
+#include "motion_bus.cpp"
+#include "instruments.cpp"
+#include "laboratory_mode.cpp"
+#include "service_mode.cpp"
 #include <cassert>
 #include <cmath>
 #include <vector>
 
 bool atx_on = true, rails_up = true;
+// ATX instruments lock as in atx_power.cpp: refused while OFF or during OTA preparation.
+bool maintenance = false, instruments_claimed = false;
 namespace atx {
 bool is_on() { return atx_on; }
 bool rails_ok() { return rails_up; }
-bool claim_instruments() { return true; }
-void release_instruments() {}
+bool claim_instruments() {
+    if (!atx_on || maintenance)
+        return false;
+    instruments_claimed = true;
+    return true;
+}
+void release_instruments() { instruments_claimed = false; }
 }
 
 // NVS stand-in for drive_settings.cpp.
@@ -65,8 +76,8 @@ void one_iteration(void (*function)(void*)) {
 // Pending alarms coalesce into an immediate wake; idle alarms long before a
 // deadline are skipped. Returns software latch times of falling STEP edges.
 std::vector<int64_t> cadence(uint32_t rate, unsigned steps) {
-    engine = fdd::Engine{};
-    auto &d = engine.drives[0];
+    fdd_engine = fdd::Engine{};
+    auto &d = fdd_engine.drives[0];
     d.state.phase = fdd::Phase::playing;
     d.state.rate = rate;
     d.state.duration = 60000;
@@ -75,8 +86,8 @@ std::vector<int64_t> cadence(uint32_t rate, unsigned steps) {
     d.startup_steps = 8; // Measure the constant-rate plateau after the startup ramp.
     d.started = fake_now;
     d.due = fake_now + 1234; // Deliberately off the alarm grid.
-    previous = engine.outputs();
-    write(previous);
+    fdd_written = fdd_engine.outputs();
+    motion::write_fdd(fdd_written);
     std::vector<int64_t> edges;
     uint32_t random = rate;
     int64_t alarm = fake_now / 100 * 100;
@@ -94,7 +105,7 @@ std::vector<int64_t> cadence(uint32_t rate, unsigned steps) {
             fake_now = next + latency;
         }
         gpio_events.clear();
-        one_iteration(tasks.at("fdd"));
+        one_iteration(tasks.at("motion"));
         // Rebuild the shifted FDD frame; a latch with drive 1 STEP LOW is an edge.
         fdd::Frame image;
         const fdd::Frame step = fdd::output_mask(0, fdd::Line::step);
@@ -106,13 +117,13 @@ std::vector<int64_t> cadence(uint32_t rate, unsigned steps) {
     return edges;
 }
 int main() {
-    assert(laboratory::init() == ESP_OK);
-    // Settings stored in NVS reach the engine at init.
-    assert(engine.select[2] == fdd::Line::ds0 && engine.select[7] == fdd::Line::ds2 &&
-           engine.select[0] == fdd::Line::ds1);
+    assert(instruments::init() == ESP_OK && motion::init() == ESP_OK);
+    // Settings stored in NVS reach the fdd_engine at init.
+    assert(fdd_engine.select[2] == fdd::Line::ds0 && fdd_engine.select[7] == fdd::Line::ds2 &&
+           fdd_engine.select[0] == fdd::Line::ds1);
     assert(hdd_engine.reversed == 0x80);
-    assert(task_cores.at("fdd") == 1);
-    laboratory::set_listener(slow_ble);
+    assert(task_cores.at("motion") == 1);
+    instruments::set_fdd_listener(slow_ble);
     // Init drives the idle bus: /OE and /PL HIGH, everything else LOW.
     assert(levels[21] == 1 && levels[33] == 1);
     for (int pin : {23, 18, 22, 32, 17, 16})
@@ -133,10 +144,10 @@ int main() {
     assert(actuator_faults(inputs.actuator) == 0x814);
     module_inputs[0] = module_inputs[1] = module_inputs[2] = 255;
     actuator_inputs[0] = actuator_inputs[1] = actuator_inputs[2] = 0x0f;
-    previous = engine.outputs();
-    write(previous);
-    powered = true;
-    auto &drive = engine.drives[0];
+    fdd_written = fdd_engine.outputs();
+    motion::write_fdd(fdd_written);
+    bus_live = true;
+    auto &drive = fdd_engine.drives[0];
     drive.state.phase = fdd::Phase::playing;
     drive.state.rate = 100000;
     drive.state.duration = 1000;
@@ -145,7 +156,7 @@ int main() {
     drive.started = fake_now;
     drive.due = fake_now;
     gpio_events.clear();
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(callbacks == 0); // BLE cannot delay completion of this step.
     assert(!drive.step_low);
     assert(latched & fdd::output_mask(0, fdd::Line::step));
@@ -187,8 +198,8 @@ int main() {
     // The same pulse completion rule applies to all eight drives at these rates.
     const unsigned before = callbacks;
     for (unsigned rate : {10000u, 100000u, 110000u, 300000u}) {
-        engine = fdd::Engine{};
-        for (auto &d : engine.drives) {
+        fdd_engine = fdd::Engine{};
+        for (auto &d : fdd_engine.drives) {
             d.state.phase = fdd::Phase::playing;
             d.state.rate = rate;
             d.state.duration = 1000;
@@ -197,43 +208,43 @@ int main() {
             d.started = fake_now;
             d.due = fake_now;
         }
-        previous = engine.outputs();
-        write(previous);
+        fdd_written = fdd_engine.outputs();
+        motion::write_fdd(fdd_written);
         // All eight STEP bits fall together and must rise before any report.
-        one_iteration(tasks.at("fdd"));
+        one_iteration(tasks.at("motion"));
         assert((latched & step_mask()) == step_mask());
-        for (const auto &d : engine.drives) {
+        for (const auto &d : fdd_engine.drives) {
             assert(d.state.steps == 1 && !d.step_low);
             assert(d.due > fake_now);
         }
         // Publishing is independently scheduled; a second pass cannot emit a burst.
-        one_iteration(tasks.at("fdd"));
-        for (const auto &d : engine.drives)
+        one_iteration(tasks.at("motion"));
+        for (const auto &d : fdd_engine.drives)
             assert(d.state.steps == 1);
     }
     assert(callbacks == before);
 
     // Bring-up test: only CLK moves, never a LATCH, and never alongside motion.
-    engine = fdd::Engine{};
-    previous = engine.outputs();
-    write(previous);
-    one_iteration(tasks.at("fdd"));
-    assert(laboratory::actuator_faults() == 0);
+    fdd_engine = fdd::Engine{};
+    fdd_written = fdd_engine.outputs();
+    motion::write_fdd(fdd_written);
+    one_iteration(tasks.at("motion"));
+    assert(motion::faults() == 0);
     // The test runs only in service mode, so it is never left running unseen.
-    assert(!laboratory::set_bus_test(true));
+    assert(!service_mode::set_bus_test(true));
     char reply[512];
-    laboratory::service_command("SVC ON", reply, sizeof(reply));
-    assert(!strcmp(reply, "SVC OK") && laboratory::service_active());
-    one_iteration(tasks.at("fdd")); // entering writes the all-asleep actuator frame once
+    service_mode::command("SVC ON", reply, sizeof(reply));
+    assert(!strcmp(reply, "SVC OK") && service_mode::active());
+    one_iteration(tasks.at("motion")); // entering writes the all-asleep actuator frame once
     const fdd::Frame fdd_frame = latched;
     const actuator::Frame actuator_frame = actuator_latched;
-    assert(laboratory::set_bus_test(true) && laboratory::bus_test_active());
+    assert(service_mode::set_bus_test(true) && motion::bus_test_active());
     laboratory::command("LAB BEGIN 9 1", reply, sizeof(reply));
     assert(!strcmp(reply, "ERR LAB BUSY OR INVALID"));
     uint64_t wave = 0;
     for (int step = 0; step < 32; ++step) {
         clock_edges = 0;
-        one_iteration(tasks.at("fdd"));
+        one_iteration(tasks.at("motion"));
         assert(clock_edges == 1);
         wave = (wave << 1) | levels[23];
         assert(levels[17] == levels[23]);
@@ -242,104 +253,104 @@ int main() {
     assert(wave == 0xff00ff00ULL);
     assert(latched == fdd_frame && actuator_latched == actuator_frame);
     clock_edges = 0;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     // The wave keeps its 125 ms cadence; a fresh iteration in the same period is idle.
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(clock_edges == 1);
-    assert(laboratory::set_bus_test(false) && !laboratory::bus_test_active());
+    assert(service_mode::set_bus_test(false) && !motion::bus_test_active());
     assert(levels[23] == 0 && levels[17] == 0);
     laboratory::command("LAB BEGIN 9 1", reply, sizeof(reply));
     assert(!strcmp(reply, "ERR LAB BUSY OR INVALID")); // service mode excludes Laboratory
-    laboratory::service_command("SVC OFF", reply, sizeof(reply));
+    service_mode::command("SVC OFF", reply, sizeof(reply));
     laboratory::command("LAB BEGIN 9 1", reply, sizeof(reply));
     assert(!strcmp(reply, "LAB OK"));
-    laboratory::service_command("SVC ON", reply, sizeof(reply));
+    service_mode::command("SVC ON", reply, sizeof(reply));
     assert(!strcmp(reply, "ERR SVC BUSY")); // entering never stops motion silently
-    assert(!laboratory::set_bus_test(true)); // an active batch owns the bus
+    assert(!service_mode::set_bus_test(true)); // an active batch owns the bus
     laboratory::command("LAB ABORT 9", reply, sizeof(reply));
-    engine = fdd::Engine{};
-    laboratory::service_command("SVC ON", reply, sizeof(reply));
-    assert(laboratory::set_bus_test(true));
+    fdd_engine = fdd::Engine{};
+    service_mode::command("SVC ON", reply, sizeof(reply));
+    assert(service_mode::set_bus_test(true));
     // Service lines are latched LOW on the next iteration; STEP needs a train.
-    laboratory::service_command("SVC FDD 2 DS1 1", reply, sizeof(reply));
+    service_mode::command("SVC FDD 2 DS1 1", reply, sizeof(reply));
     assert(!strcmp(reply, "SVC OK"));
-    laboratory::service_command("SVC FDD 2 STEP 1", reply, sizeof(reply));
+    service_mode::command("SVC FDD 2 STEP 1", reply, sizeof(reply));
     assert(!strcmp(reply, "ERR SVC INVALID"));
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(!latched.test(fdd::output_bit(1, fdd::Line::ds1)) && latched.test(fdd::output_bit(0, fdd::Line::ds1)));
-    laboratory::service_command("SVC INFO", reply, sizeof(reply));
+    service_mode::command("SVC INFO", reply, sizeof(reply));
     assert(strstr(reply, "\"service\":true") && strstr(reply, "\"asserted\":[0,2,"));
     // LED test: refused beside the bus test, then one LED at a time with every
     // slot asleep; actuator commands wait until it ends.
-    laboratory::service_command("SVC LEDTEST 1", reply, sizeof(reply));
+    service_mode::command("SVC LEDTEST 1", reply, sizeof(reply));
     assert(!strcmp(reply, "ERR SVC BUSY"));
-    assert(laboratory::set_bus_test(false));
-    laboratory::service_command("SVC ACT 3 EEP 1", reply, sizeof(reply));
+    assert(service_mode::set_bus_test(false));
+    service_mode::command("SVC ACT 3 EEP 1", reply, sizeof(reply));
     assert(!strcmp(reply, "ERR SVC INVALID")); // module 1 M3 is reserved
-    laboratory::service_command("SVC INFO", reply, sizeof(reply));
+    service_mode::command("SVC INFO", reply, sizeof(reply));
     assert(strstr(reply, "\"installed\":3891,\"bridges\":\"cccccccccccccccccccccccc\"")); // 0xf33, 12 slots
-    laboratory::service_command("SVC ACT 1 EEP 1", reply, sizeof(reply));
+    service_mode::command("SVC ACT 1 EEP 1", reply, sizeof(reply));
     assert(!strcmp(reply, "SVC OK"));
-    laboratory::service_command("SVC LEDTEST 1", reply, sizeof(reply));
+    service_mode::command("SVC LEDTEST 1", reply, sizeof(reply));
     assert(!strcmp(reply, "SVC OK"));
-    assert(!laboratory::set_bus_test(true));
-    laboratory::service_command("SVC ACT 1 EEP 1", reply, sizeof(reply));
+    assert(!service_mode::set_bus_test(true));
+    service_mode::command("SVC ACT 1 EEP 1", reply, sizeof(reply));
     assert(!strcmp(reply, "ERR SVC LED TEST"));
     for (int led = 0; led < leds::count; ++led) {
-        one_iteration(tasks.at("fdd"));
+        one_iteration(tasks.at("motion"));
         assert(actuator_latched == actuator::Frame::bit(actuator::module_frame_bits + led));
         fake_now += leds::test_step_us;
     }
-    laboratory::service_command("SVC INFO", reply, sizeof(reply));
+    service_mode::command("SVC INFO", reply, sizeof(reply));
     assert(strstr(reply, "\"eep\":0,") && strstr(reply, "\"led_test\":true,\"led_mode\":1}"));
     // Switching to blink restarts the pattern: all twelve LEDs, then none after blink_us.
-    laboratory::service_command("SVC LEDTEST 3", reply, sizeof(reply));
+    service_mode::command("SVC LEDTEST 3", reply, sizeof(reply));
     assert(!strcmp(reply, "SVC OK"));
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(actuator_latched == leds::with_leds(actuator::Frame{}, leds::all));
     fake_now += leds::blink_us;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(!actuator_latched);
-    laboratory::service_command("SVC INFO", reply, sizeof(reply));
+    service_mode::command("SVC INFO", reply, sizeof(reply));
     assert(strstr(reply, "\"led_mode\":3}"));
-    laboratory::service_command("SVC LEDTEST 0", reply, sizeof(reply));
-    one_iteration(tasks.at("fdd"));
+    service_mode::command("SVC LEDTEST 0", reply, sizeof(reply));
+    one_iteration(tasks.at("motion"));
     assert(!actuator_latched);
-    laboratory::service_command("SVC LEDTEST 1", reply, sizeof(reply));
-    assert(laboratory::set_bus_test(false)); // turning it off is always accepted
+    service_mode::command("SVC LEDTEST 1", reply, sizeof(reply));
+    assert(service_mode::set_bus_test(false)); // turning it off is always accepted
     // ATX OFF ends the test and service mode, idles the bus and makes faults unknown.
     atx_on = false;
-    one_iteration(tasks.at("fdd"));
-    assert(!laboratory::bus_test_active() && laboratory::actuator_faults() == -1);
-    assert(!laboratory::service_active() && !led_boards.test);
+    one_iteration(tasks.at("motion"));
+    assert(!motion::bus_test_active() && motion::faults() == -1);
+    assert(!service_mode::active() && !led_boards.test);
     assert(levels[21] == 1 && levels[23] == 0);
-    assert(!laboratory::set_bus_test(true));
+    assert(!service_mode::set_bus_test(true));
 
     // FDD SELECT stores in NVS before it takes effect.
-    assert(laboratory::set_select(4, fdd::Line::ds2) == laboratory::SelectResult::ok);
-    assert(stored_select[3] == 2 && engine.select[3] == fdd::Line::ds2);
+    assert(instruments::set_fdd_select(4, fdd::Line::ds2) == instruments::Result::ok);
+    assert(stored_select[3] == 2 && fdd_engine.select[3] == fdd::Line::ds2);
     fdd::Line lines[fdd::count];
-    laboratory::select_lines(lines);
+    instruments::fdd_select_lines(lines);
     assert(lines[3] == fdd::Line::ds2);
-    assert(laboratory::set_select(13, fdd::Line::ds0) == laboratory::SelectResult::invalid);
-    assert(laboratory::set_select(1, fdd::Line::motor) == laboratory::SelectResult::invalid);
+    assert(instruments::set_fdd_select(13, fdd::Line::ds0) == instruments::Result::invalid);
+    assert(instruments::set_fdd_select(1, fdd::Line::motor) == instruments::Result::invalid);
     storage_fails = true;
-    assert(laboratory::set_select(4, fdd::Line::ds0) == laboratory::SelectResult::storage);
-    assert(engine.select[3] == fdd::Line::ds2); // unchanged when NVS fails
+    assert(instruments::set_fdd_select(4, fdd::Line::ds0) == instruments::Result::storage);
+    assert(fdd_engine.select[3] == fdd::Line::ds2); // unchanged when NVS fails
     storage_fails = false;
 
     // ATX ON without PWR_OK keeps the idle bus and refuses LAB BEGIN.
     atx_on = true;
     rails_up = false;
     actuator_latched = actuator_shifted = actuator_ones();
-    one_iteration(tasks.at("fdd"));
-    assert(levels[21] == 1 && actuator_latched == actuator_ones() && laboratory::actuator_faults() == -1);
+    one_iteration(tasks.at("motion"));
+    assert(levels[21] == 1 && actuator_latched == actuator_ones() && motion::faults() == -1);
     laboratory::command("LAB BEGIN 10 1", reply, sizeof(reply));
     assert(!strcmp(reply, "ERR LAB BUSY OR INVALID"));
     // PWR_OK HIGH: safe frame latched before /OE goes LOW.
     rails_up = true;
     gpio_events.clear();
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(levels[21] == 0 && !actuator_latched);
     int64_t actuator_latch_at = -1, enable_at = -1;
     for (const auto &event : gpio_events) {
@@ -349,18 +360,18 @@ int main() {
     assert(actuator_latch_at >= 0 && enable_at >= actuator_latch_at);
     laboratory::command("LAB BEGIN 10 1", reply, sizeof(reply));
     assert(!strcmp(reply, "LAB OK"));
-    assert(laboratory::set_select(1, fdd::Line::ds0) == laboratory::SelectResult::busy);
+    assert(instruments::set_fdd_select(1, fdd::Line::ds0) == instruments::Result::busy);
     // PWR_OK lost while ATX stays ON: idle bus, pending batch failed.
     rails_up = false;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(levels[21] == 1 && levels[23] == 0 && levels[17] == 0);
-    assert(!engine.busy() && !engine.pending);
-    assert(engine.drives[0].state.phase == fdd::Phase::error &&
-           engine.drives[0].state.error == fdd::Error::power_lost);
+    assert(!fdd_engine.busy() && !fdd_engine.pending);
+    assert(fdd_engine.drives[0].state.phase == fdd::Phase::error &&
+           fdd_engine.drives[0].state.error == fdd::Error::power_lost);
     // PWR_OK returns: the actuator branch is cleared again before /OE LOW.
     actuator_latched = actuator_shifted = actuator_ones();
     rails_up = true;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(levels[21] == 0 && !actuator_latched);
 
     // Twelve drives: 12-bit batch masks, devices 1-12 in LAB commands.
@@ -368,7 +379,7 @@ int main() {
     laboratory::command("LAB BEGIN 12 4096", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LAB BUSY OR INVALID"));
     laboratory::command("LAB BEGIN 12 2048", wide, sizeof(wide)); // FDD 12 only
-    assert(!strcmp(wide, "LAB OK") && engine.drives[11].state.phase == fdd::Phase::staged);
+    assert(!strcmp(wide, "LAB OK") && fdd_engine.drives[11].state.phase == fdd::Phase::staged);
     laboratory::command("LAB INFO 12", wide, sizeof(wide));
     assert(!strncmp(wide, "{\"device\":12,", 13));
     laboratory::command("LAB INFO 13", wide, sizeof(wide));
@@ -377,43 +388,43 @@ int main() {
 
     // LSM tones: wave drive on actuator::lsm_slot, refused on ULT faults,
     // excluded with service mode and ended by power loss.
-    engine = fdd::Engine{};
+    fdd_engine = fdd::Engine{};
     actuator_inputs[2] = 0x0d; // module 3 M2 (LSM 2) ULT LOW
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     laboratory::lsm_command("LSM PLAY 2 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM FAULT"));
     actuator_inputs[2] = 0x0f;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     laboratory::lsm_command("LSM PLAY 16 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM INVALID"));
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "LSM OK"));
-    laboratory::service_command("SVC ON", wide, sizeof(wide));
+    service_mode::command("SVC ON", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR SVC BUSY"));
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     // LSM 1 is module 3 M1 (bits 48-52); LED boards follow: HDD board bits 72-79, LSM board bits 80-87.
     const actuator::Frame lsm1_led = actuator::Frame::bit(80);
     const auto module_bits = [](uint64_t low) { actuator::Frame f; f.word[0] = low; return f; };
     assert(actuator_latched == module_bits(0x10ull << 48)); // module 3 M1 EEP alone; the LED follows the coil
     fake_now += lsm::wake_us;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(actuator_latched == (module_bits(0x11ull << 48) | lsm1_led)); // woken: IN1, bridge A forward
     fake_now += 5000; // 100 Hz = 200 steps/s
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(actuator_latched == (module_bits(0x14ull << 48) | lsm1_led)); // IN3: bridge B forward
     laboratory::lsm_command("LSM INFO", wide, sizeof(wide));
     assert(!strncmp(wide, "{\"lsm\":[{\"state\":\"playing\",", 27) && strstr(wide, "\"steps\":1}"));
     laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
     assert(!strcmp(wide, "LSM OK"));
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(actuator_latched == lsm1_led); // motor asleep, LED held
     fake_now += leds::hold_us;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(!actuator_latched);
     laboratory::lsm_command("LSM PLAY 15 300000 60000", wide, sizeof(wide));
     assert(!strcmp(wide, "LSM OK"));
     rails_up = false;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(!lsm_engine.active() && lsm_engine.motors[3].error == lsm::Error::power_lost);
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM BUSY"));
@@ -440,31 +451,31 @@ int main() {
     laboratory::lsm_command("LSM INFO", wide, sizeof(wide));
     assert(strlen(wide) < 500 && !strcmp(wide + strlen(wide) - 2, "]}"));
     rails_up = true;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(!actuator_latched);
     // The stored FULL setting applies to the next tone; changing it while a motor plays is refused.
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "LSM OK") && lsm_engine.motors[0].drive == lsm::Drive::full);
     laboratory::lsm_command("LSM DRIVE WAVE", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM ACTIVE") && stored_lsm_drive == lsm::Drive::full);
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     fake_now += lsm::wake_us;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(actuator_latched == (module_bits(0x15ull << 48) | lsm1_led)); // EEP, IN1 and IN3: both bridges
     laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
     fake_now += leds::hold_us;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(!actuator_latched);
     laboratory::lsm_command("LSM DRIVE WAVE", wide, sizeof(wide));
     assert(!strcmp(wide, "LSM OK") && stored_lsm_drive == lsm::Drive::wave);
 
     // HDD coils: refused on ULT faults and bad text, excluded with service mode.
     actuator_inputs[0] = 0x0e; // module 1 M1 (HDD 1 and 2) ULT LOW
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     laboratory::hdd_command("HDD PLAY 2 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR HDD FAULT"));
     actuator_inputs[0] = 0x0f;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     for (const char *bad : {"HDD PLAY 256 100000 1000", "HDD PLAY 1 100000 1000 1", "HDD PUSH 10,10", "HDD NOPE",
                             "HDD BEAT 120 1 8888", "HDD BEAT 120 1 888800000000000000000000000000000", "HDD STOP 9"}) {
         laboratory::hdd_command(bad, wide, sizeof(wide));
@@ -474,31 +485,31 @@ int main() {
     assert(!strcmp(wide, "HDD OK") && hdd_engine.push_ms[1] == 12);
     laboratory::hdd_command("HDD BEAT 120 64 00008000000000000000000000000000", wide, sizeof(wide));
     assert(!strcmp(wide, "HDD OK") && hdd_engine.beat.pattern[1] == 0x8000);
-    laboratory::service_command("SVC ON", wide, sizeof(wide));
+    service_mode::command("SVC ON", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR SVC BUSY"));
     fake_now += hdd::wake_us;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     const actuator::Frame hdd2_led = actuator::Frame::bit(73);
     assert(actuator_latched == (module_bits(0x14) | hdd2_led)); // module 1 M1 EEP and IN3
     fake_now += 12000;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(actuator_latched == (module_bits(0x10) | hdd2_led)); // awake and coasting, LED held
     // An LSM motor plays beside the beat.
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(actuator_latched == (module_bits(0x10 | 0x10ull << 48) | hdd2_led)); // LSM 1 waking
     fake_now += lsm::wake_us;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(actuator_latched == (module_bits(0x10 | 0x11ull << 48) | hdd2_led | lsm1_led));
     laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
     laboratory::hdd_command("HDD STOPALL", wide, sizeof(wide));
     fake_now += leds::hold_us;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(!actuator_latched && !hdd_engine.active());
     laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
     assert(!strcmp(wide, "HDD OK"));
     rails_up = false;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(hdd_engine.drives[0].phase == hdd::Phase::power_lost);
     laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR HDD BUS"));
@@ -517,7 +528,7 @@ int main() {
     assert(!strcmp(wide, "ERR HDD STORAGE") && hdd_engine.reversed == 0x02);
     storage_fails = false;
     rails_up = true;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     laboratory::hdd_command("HDD DIR 1 REV", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR HDD ACTIVE") && stored_reversed == 0x02);
@@ -539,8 +550,65 @@ int main() {
     assert(strstr(wide, "\"reversed\":255,"));
     hdd_engine = hdd::Engine{};
     rails_up = true;
-    one_iteration(tasks.at("fdd"));
+    one_iteration(tasks.at("motion"));
     assert(!actuator_latched);
+
+    // The ATX instruments lock covers LSM and HDD as well as FDD, and ends only
+    // when every instrument is idle.
+    const auto run_until_idle = [] {
+        for (int pass = 0; pass < 200 && (lsm_engine.active() || hdd_engine.active() || fdd_engine.busy()); ++pass) {
+            fake_now += 10000;
+            one_iteration(tasks.at("motion"));
+        }
+        one_iteration(tasks.at("motion"));
+        assert(!lsm_engine.active() && !hdd_engine.active() && !fdd_engine.busy());
+    };
+    using instruments::Mode;
+    assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM OK") && instruments_claimed && instruments::owner() == Mode::laboratory);
+    laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK"));
+    laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
+    one_iteration(tasks.at("motion"));
+    assert(hdd_engine.active() && instruments_claimed); // the HDD hit still holds it
+    run_until_idle();
+    assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    // OTA preparation holds ATX: LSM and HDD starts are refused like LAB BEGIN.
+    maintenance = true;
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM BUSY"));
+    laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR HDD BUS"));
+    laboratory::command("LAB BEGIN 13 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LAB BUSY OR INVALID"));
+    assert(!instruments_claimed && instruments::owner() == Mode::idle && !lsm_engine.active());
+    maintenance = false;
+    // Service owns the instruments: Laboratory starts are refused, stops are not.
+    service_mode::command("SVC ON", wide, sizeof(wide));
+    assert(!strcmp(wide, "SVC OK") && instruments::owner() == Mode::service);
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM BUSY"));
+    laboratory::hdd_command("HDD HIT 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR HDD BUS"));
+    laboratory::lsm_command("LSM STOPALL", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM OK"));
+    laboratory::hdd_command("HDD STOP 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK"));
+    laboratory::command("LAB STOPALL", wide, sizeof(wide));
+    assert(!strcmp(wide, "LAB OK") && instruments::owner() == Mode::service);
+    service_mode::command("SVC OFF", wide, sizeof(wide));
+    assert(instruments::owner() == Mode::idle);
+    one_iteration(tasks.at("motion"));
+    // Panel STOP: one call stops every instrument; an HDD tone lands softly.
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM OK"));
+    laboratory::hdd_command("HDD PLAY 2 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK"));
+    instruments::stop_all();
+    assert(!lsm_engine.active() && hdd_engine.drives[1].phase != hdd::Phase::playing);
+    run_until_idle();
+    assert(!instruments_claimed && instruments::owner() == Mode::idle && !actuator_latched);
 
     // Every 1-300 Hz request and every equal-tempered note C1-D4 keeps equal
     // STEP intervals: no alternation between the two neighbouring 100 us values.
