@@ -1,7 +1,10 @@
 #include "ble_connection.h"
 #include "atx_power.h"
 #include "ota_update.h"
-#include "fdd_control.h"
+#include "instruments.h"
+#include "laboratory_mode.h"
+#include "motion_bus.h"
+#include "service_mode.h"
 #include "panel.h"
 #include "esp_ble_conn_mgr.h"
 #include "esp_event.h"
@@ -77,18 +80,18 @@ esp_err_t command(const uint8_t* input,uint16_t size,uint8_t** data,uint16_t* le
     }else if(!strncmp(line,"HDD ",4)){
         laboratory::hdd_command(line,lastReply,sizeof(lastReply));
     }else if(!strncmp(line,"SVC ",4)){
-        laboratory::service_command(line,lastReply,sizeof(lastReply));
+        service_mode::command(line,lastReply,sizeof(lastReply));
     }else if(!strcmp(line,"BUS TEST ON") || !strcmp(line,"BUS TEST OFF")){
         bool enabled=!strcmp(line,"BUS TEST ON");
-        strcpy(lastReply,laboratory::set_bus_test(enabled)?line:"ERR BUS BUSY");
+        strcpy(lastReply,service_mode::set_bus_test(enabled)?line:"ERR BUS BUSY");
     }else if(!strncmp(line,"FDD SELECT ",11)){
         unsigned device=0,select=0;char end=0;
-        auto result=laboratory::SelectResult::invalid;
+        auto result=instruments::Result::invalid;
         if(sscanf(line,"FDD SELECT %u DS%u %c",&device,&select,&end)==2 && select<=2)
-            result=laboratory::set_select((int)device,(fdd::Line)select);
-        strcpy(lastReply,result==laboratory::SelectResult::ok?line:
-               result==laboratory::SelectResult::busy?"ERR FDD BUSY":
-               result==laboratory::SelectResult::storage?"ERR FDD STORAGE":"ERR FDD INVALID");
+            result=instruments::set_fdd_select((int)device,(fdd::Line)select);
+        strcpy(lastReply,result==instruments::Result::ok?line:
+               result==instruments::Result::busy?"ERR FDD BUSY":
+               result==instruments::Result::storage?"ERR FDD STORAGE":"ERR FDD INVALID");
     }else if(!strcmp(line,"ATX PREPARE")){
         strcpy(lastReply,atx::prepare()?"ATX OFF":"ERR LAB BUSY");
     }else if(!strcmp(line,"INFO")){
@@ -111,19 +114,19 @@ void describe(char* text, size_t capacity){
     auto state=atx::state();
     snprintf(text+end,capacity-end,",\"atx_on\":%s,\"atx_sequence\":%lu,\"events_version\":1,\"laboratory_version\":1}",state.on?"true":"false",(unsigned long)state.sequence);
     end=strlen(text)-1;
-    int faults=laboratory::actuator_faults();
+    int faults=motion::faults();
     char fault_text[12]="null";
     if(faults>=0)snprintf(fault_text,sizeof(fault_text),"%d",faults);
     // select_lines: one digit per FDD 1-8, the DSx index (0, 1 or 2). INFO
     // must stay within the 512-byte FFF1 reply.
-    fdd::Line lines[fdd::count];laboratory::select_lines(lines);
+    fdd::Line lines[fdd::count];instruments::fdd_select_lines(lines);
     char select_text[fdd::count+1];
     for(int i=0;i<fdd::count;++i)select_text[i]=(char)('0'+(int)lines[i]);
     select_text[fdd::count]=0;
     auto rails=atx::rails();
     snprintf(text+end,capacity-end,",\"pwr_ok\":%s,\"pwr_ok_sequence\":%lu,\"bus_test\":%s,\"service\":%s,\"actuator_faults\":%s,\"select_lines\":\"%s\",\"panel\":%s,\"i2c\":\"%s\",\"fdd_count\":%d}",
              rails.ok?"true":"false",(unsigned long)rails.sequence,
-             laboratory::bus_test_active()?"true":"false",laboratory::service_active()?"true":"false",fault_text,select_text,
+             motion::bus_test_active()?"true":"false",service_mode::active()?"true":"false",fault_text,select_text,
              panel::present()?"true":"false",panel::bus(),fdd::count);
 }
 esp_err_t info(const uint8_t*,uint16_t,uint8_t** data,uint16_t* length,void*,uint8_t* status){
@@ -135,7 +138,7 @@ void event(void*,esp_event_base_t,int32_t id,void* value){
         if(value)ESP_LOGW("connection","disconnected reason=0x%x",((esp_ble_conn_event_data_t*)value)->disconnected.reason);
         connectionHandle=0xffff;strcpy(lastReply,"IDLE");ota::disconnected();
         // Service mode never outlives the client that drives it.
-        laboratory::end_service();
+        service_mode::end();
     }
     if(id==ESP_BLE_CONN_EVENT_CONNECTED && value){
         auto* event=(esp_ble_conn_event_data_t*)value;
@@ -161,7 +164,7 @@ esp_err_t ble::init(){
     atx::set_rails_listener(notify_rails);
     panel::set_listener(notify_button);
     ota::set_listener(notify_firmware);
-    laboratory::set_listener(notify_laboratory);
+    instruments::set_fdd_listener(notify_laboratory);
     return esp_event_handler_register(BLE_CONN_MGR_EVENTS,ESP_EVENT_ANY_ID,event,nullptr);
 }
 esp_err_t ble::start(){esp_err_t error=esp_ble_conn_start();started=error==ESP_OK;return error;}

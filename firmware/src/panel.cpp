@@ -1,7 +1,7 @@
 #include "panel.h"
 #include "atx_power.h"
 #include "ble_connection.h"
-#include "fdd_control.h"
+#include "instruments.h"
 #include "panel_display.h"
 #include "esp_app_desc.h"
 #include "esp_timer.h"
@@ -59,12 +59,9 @@ bool read(uint8_t reg, uint8_t &value) {
 void lose() { available = false; }
 
 void press(uint8_t button) {
-    // STOP is local so it works without the app; it stops every drive and LSM.
+    // STOP is local so it works without the app; it stops every FDD, LSM and HDD.
     if (button == panel::stop) {
-        char reply[32];
-        laboratory::command("LAB STOPALL", reply, sizeof(reply));
-        laboratory::lsm_command("LSM STOPALL", reply, sizeof(reply));
-        laboratory::hdd_command("HDD STOPALL", reply, sizeof(reply));
+        instruments::stop_all();
         panel_display::show_stop(esp_timer_get_time());
     } else if (button == panel::prev || button == panel::play || button == panel::next) {
         panel_display::show_notice(esp_timer_get_time()); // no MIDI player yet
@@ -111,7 +108,7 @@ void update_leds(bool heartbeat) {
     written = value;
 }
 
-void service(bool interrupted) {
+void poll_panel(bool interrupted) {
     if (!available)
         return;
     if (interrupted)
@@ -133,7 +130,7 @@ void service(bool interrupted) {
 
 void run(void *) {
     for (;;)
-        service(ulTaskNotifyTake(pdTRUE, tick) > 0);
+        poll_panel(ulTaskNotifyTake(pdTRUE, tick) > 0);
 }
 
 void on_interrupt(void *) {
