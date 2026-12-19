@@ -33,3 +33,9 @@ user report, not a measurement.
 - [ ] (2026-12-18) LSM acceleration ramp and braking, only if a carriage or load
   returns: derive each step period from the ramp while keeping exact `due` times
   (not the old tick-based accumulator, which adds pitch jitter).
+
+## Firmware
+
+- [ ] (2026-12-19) `FDD SELECT` checks only FDD activity before its NVS write, while `LSM DRIVE`
+  and `HDD DIR` check every instrument; an LSM tone could stall during the flash write. Use the
+  same "nothing moves" check in `instruments::set_fdd_select` (reply `ERR FDD BUSY`).

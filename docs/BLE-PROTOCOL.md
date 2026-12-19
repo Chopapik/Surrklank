@@ -14,7 +14,7 @@ The backend serializes native exchanges through a device reservation; see
 | Command | Reply / purpose |
 | --- | --- |
 | `ATX ON`, `ATX OFF` | Explicit output request; refused during conflicting ownership; `ATX ON` replies `ERR PANEL` when the remote panel was not detected at startup |
-| `ATX PREPARE` | Force OFF and reject ON until restart; refused while Laboratory is active |
+| `ATX PREPARE` | Force OFF and reject ON until restart; refused while any FDD, LSM or HDD instrument plays |
 | `INFO` | JSON snapshot with image identity, OTA state, ATX state and sequences; `service` reports service mode (absent in older images) |
 | `BUS TEST ON`, `BUS TEST OFF` | Start/stop the bring-up chain wave; `ERR BUS BUSY` outside service mode, while the bus is not live (ATX OFF or PWR_OK LOW) or a drive is active |
 | `SVC ON`, `SVC OFF` | Enter/leave [service mode](FIRMWARE.md#service-mode); ON replies `ERR SVC BUS OFF` without a live bus and `ERR SVC BUSY` while a drive or LSM motor is active or a batch is pending |
@@ -27,7 +27,7 @@ The backend serializes native exchanges through a device reservation; see
 | `SVC LINE <NONE\|CLK\|LATCH>` | During the LED test only (`ERR SVC LED TEST` otherwise): rewrite the frame, then hold the actuator-branch CLK or LATCH HIGH so a meter can find it on a board pin; module slots stay asleep because the test frame has no module bits; ends with `NONE` or when the LED test ends |
 | `SVC STOP` | Release every service output (FDD lines HIGH, trains cancelled, slots asleep); `ERR SVC OFF` outside service mode |
 | `SVC INFO` | JSON: `service`, `bus`, `asserted` (per drive, bits 1 DS0, 2 DS1, 4 DS2, 8 MOTOR, 16 DIR), `steps` (remaining per drive), `track0`, `write_protect` and `eep` masks (bit i = drive/slot i + 1), `installed` (slot mask without reserved slots; absent in older images), `bridges` (two letters per slot of the chain, reserved ones included: c, f, r, b), `faults` (ULT mask, −1 while the bus is not live), `bus_test`, `led_test` and `led_mode` (0 off, 1 running, 2 all, 3 blink, 4 `SVC LEDSET`; absent in older images) |
-| `LSM PLAY <mask> <mHz> <ms>` | Start [LSM](FIRMWARE.md#lsm-laboratory) motors together (bit 0 = LSM 1 … bit 3 = LSM 4, on the slots of the [chain map](WIRING.md#actuator-chain-map), pitch 1000–300000 mHz = two steps per period, 1–60000 ms, coil drive from `LSM DRIVE`); `LSM OK`, `ERR LSM BUSY` (bus not live, service mode, BUS TEST), `ERR LSM FAULT` (ULT LOW on a chosen slot), `ERR LSM INVALID`; the LSM LED lights while its motor plays |
+| `LSM PLAY <mask> <mHz> <ms>` | Start [LSM](FIRMWARE.md#lsm-laboratory) motors together (bit 0 = LSM 1 … bit 3 = LSM 4, on the slots of the [chain map](WIRING.md#actuator-chain-map), pitch 1000–300000 mHz = two steps per period, 1–60000 ms, coil drive from `LSM DRIVE`); `LSM OK`, `ERR LSM BUSY` (bus not live, service mode, BUS TEST, ATX lock refused during OTA preparation), `ERR LSM FAULT` (ULT LOW on a chosen slot), `ERR LSM INVALID`; the LSM LED lights while its motor plays |
 | `LSM STOP <1-4>`, `LSM STOPALL` | Put one/all LSM slots to sleep; `LSM OK` |
 | `LSM DRIVE`, `LSM DRIVE <WAVE\|FULL>` | Read (`LSM DRIVE WAVE`/`LSM DRIVE FULL`) or store and apply the [coil drive](FIRMWARE.md#lsm-laboratory) of every later LSM tone, also without a live bus; `LSM OK`, `ERR LSM ACTIVE` while any instrument is active, `ERR LSM STORAGE` when NVS fails, `ERR LSM INVALID` |
 | `LSM INFO` | JSON `{"lsm":[…]}`, four entries with `state` (idle, playing, stopped, error), `error` (none, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `steps` |
@@ -53,7 +53,8 @@ The backend serializes native exchanges through a device reservation; see
 SVC commands other than `SVC INFO` reply `SVC OK` on success; outside service
 mode the output commands reply `ERR SVC OFF`, and a malformed or out-of-range
 command `ERR SVC INVALID`. HDD commands
-reply `HDD OK`, `ERR HDD BUS` (bus not live, service mode, BUS TEST),
+reply `HDD OK`, `ERR HDD BUS` (bus not live, service mode, BUS TEST, ATX lock
+refused during OTA preparation),
 `ERR HDD BUSY` (the drive is doing something else or its coil still rests),
 `ERR HDD LOAD` (independent tones above 500 Hz in sum), `ERR HDD FAULT` (ULT LOW
 on a chosen slot) or `ERR HDD INVALID`. Other refusals: `ATX ON` replies
