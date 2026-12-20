@@ -215,6 +215,26 @@ Round 4, agreed 2026-12-20.
   the change would otherwise go back to the busiest automatic track, so a broken
   drive could not be kept out. Picking a device of another track takes it from
   that track; a track left without devices is skipped.
+- Per-note table (2026-12-20): every track row has one cell per part
+  ("Nuta 1 (najwyższa)", "Nuta 2", ... up to the track's largest chord, at most
+  8; drums "Stopa", "Werbel", "Talerze") instead of a "+" button, because the
+  user wanted a fixed grid where each chord note visibly has its own device.
+  A cell opens a checkbox list, so one note can be doubled on several devices
+  (user request).
+- Preview (2026-12-20): the page plays notes in the browser (Web Audio, square
+  waves close to an FDD buzz, noise bursts for drums and HDD hits): one track
+  as written, one part of it, the whole song as written, or the applied plan
+  with its octave shifts. Why: the user decides by ear how many chord notes a
+  song needs to stay recognizable, before using the hardware; a full MIDI
+  editor was rejected as too much work. The preview is a synthesizer sketch,
+  not a model of the devices. One seek bar ("Pozycja podglądu") serves every
+  preview: dragging it jumps the playing preview, and without one playing it
+  sets where the next preview starts. It is preview only for now; the ESP32
+  song position may use the same bar later. Under the bar a note map (fixed
+  height, so the table does not jump) shows when the notes of the last
+  preview sound: one colored row per part of a track (one row for a part
+  preview, one per track for the whole song), on the bar's time axis; a click
+  on the map seeks there.
 - Understanding: accepted without check
 
 ### Version naming

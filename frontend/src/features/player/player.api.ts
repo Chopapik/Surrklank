@@ -1,5 +1,5 @@
 import { readResponse } from '../../shared/http/readResponse';
-import { playerSongSchema, type PlayerSong } from './player.types';
+import { playerPreviewSchema, playerSongSchema, type PlayerPreview, type PlayerSong, type TrackDevices } from './player.types';
 
 export async function loadSong(file: File): Promise<PlayerSong> {
   const form = new FormData();
@@ -8,14 +8,20 @@ export async function loadSong(file: File): Promise<PlayerSong> {
   return playerSongSchema.parse(await readResponse(response, 'Nie udało się wczytać pliku MIDI'));
 }
 
-// Overrides: tracks mapped by hand; an empty device list skips the track.
-export async function remapSong(overrides: { track: number; devices: string[] }[]): Promise<PlayerSong> {
+// Overrides: tracks mapped by hand, devices positional per part (null leaves a part out);
+// an empty device list skips the track.
+export async function remapSong(overrides: { track: number; devices: TrackDevices }[]): Promise<PlayerSong> {
   const response = await fetch('/api/player/mapping', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ overrides }),
   });
   return playerSongSchema.parse(await readResponse(response, 'Nie udało się zmienić przypisania'));
+}
+
+export async function loadPreview(): Promise<PlayerPreview> {
+  const response = await fetch('/api/player/preview');
+  return playerPreviewSchema.parse(await readResponse(response, 'Nie udało się pobrać nut do podglądu'));
 }
 
 // The ESP32 side; PLR INFO snapshots over the WebSocket own the displayed state.

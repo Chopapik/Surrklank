@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -387,9 +387,9 @@ describe('Surrklank interface', () => {
       name: 'demo', revision: 1, length_s: 75, arranger: { variant: 'A', version: 1 },
       tracks: [
         { index: 0, name: 'Bass', channel: 1, program: 33, drums: false, note_count: 40, lowest_key: 28,
-          highest_key: 52, devices: ['FDD 1'], voice: 'tone', rule: 'busiest' },
+          highest_key: 52, parts: 2, devices: [['FDD 1']], voice: 'tone', rule: 'busiest' },
         { index: 1, name: 'Drums', channel: 10, program: null, drums: true, note_count: 90, lowest_key: 36,
-          highest_key: 46, devices: ['HDD 1', 'HDD 2', 'HDD 3'], voice: 'hit', rule: 'drums' },
+          highest_key: 46, parts: 3, devices: [['HDD 1'], ['HDD 2'], ['HDD 3']], voice: 'hit', rule: 'drums' },
       ],
       summary: { source_notes: 130, as_written: 100, shifted: 20, shortened: 3, omitted: { drum_sound_unmapped: 10 } },
       ranges_hz: { FDD: '50-200', LSM: '50-300' },
@@ -398,8 +398,8 @@ describe('Surrklank interface', () => {
     fetchMock.mockImplementation(async (url, init) => {
       if (url === '/api/player/song') return new Response(JSON.stringify(song), { status: 200 });
       if (url === '/api/player/mapping') {
-        const body = JSON.parse(String(init?.body)) as { overrides: { track: number; devices: string[] }[] };
-        const devices = body.overrides[0]?.devices ?? ['FDD 1'];
+        const body = JSON.parse(String(init?.body)) as { overrides: { track: number; devices: string[][] }[] };
+        const devices = body.overrides[0]?.devices ?? [['FDD 1']];
         return new Response(JSON.stringify({ ...song, tracks: [{ ...song.tracks[0], devices, rule: 'manual' }, song.tracks[1]] }),
           { status: 200 });
       }
@@ -412,22 +412,47 @@ describe('Surrklank interface', () => {
     expect(screen.getByText(/aranżera A v1/)).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/song' && init?.body instanceof FormData)).toBe(true);
     expect(screen.getByText('E1–E3')).toBeTruthy();
-    const select = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
-    expect([1, 2, 3].map((n) => select(`Urządzenie ${n} Drums`).value)).toEqual(['HDD 1', 'HDD 2', 'HDD 3']);
+    // One seek bar for every preview, as long as the song; moving it without a preview only sets the start.
+    const bar = screen.getByRole('slider', { name: 'Pozycja podglądu' }) as HTMLInputElement;
+    expect(bar.max).toBe('75');
+    fireEvent.change(bar, { target: { value: '30' } });
+    expect(screen.getByText(/0:30 \/ 1:15/)).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Legenda mapy nut' }).children).toHaveLength(0); // no preview yet
+    // A cell is a button showing its devices; it opens a checkbox list (a part may be doubled).
+    const shown = (name: string) => screen.getByRole('button', { name }).textContent?.replace(' ▾', '');
+    const open = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name }));
+      return screen.getByRole('group', { name });
+    };
+    const box = (group: HTMLElement, device: string) =>
+      within(group).getByRole('checkbox', { name: new RegExp(`^${device}\\b`) }) as HTMLInputElement;
+    expect(['Stopa', 'Werbel', 'Talerze'].map((part) => shown(`${part} Drums`))).toEqual(['HDD 1', 'HDD 2', 'HDD 3']);
+    expect(shown('Nuta 2 Bass')).toBe('–'); // the second chord note has no device yet
+    expect(screen.queryByRole('button', { name: 'Nuta 3 Bass' })).toBeNull(); // Bass plays at most 2 notes at once
     // A drum track lists only HDD, other tracks no HDD (an HDD only hits).
-    expect(Array.from(select('Urządzenie 1 Drums').options).every((option) => option.value.startsWith('HDD'))).toBe(true);
-    expect(Array.from(select('Urządzenie 1 Bass').options).some((option) => option.value.startsWith('HDD'))).toBe(false);
+    const kick = open('Stopa Drums');
+    expect(within(kick).getAllByRole('checkbox').every((option) => /^HDD/.test(option.parentElement?.textContent?.trim() ?? '')))
+      .toBe(true);
+    const bassTop = open('Nuta 1 Bass');
+    expect(within(bassTop).queryByRole('checkbox', { name: /^HDD/ })).toBeNull();
     expect(screen.getByText(/dźwięk perkusji bez HDD 10/)).toBeTruthy();
     const apply = () => screen.getByRole('button', { name: 'Zastosuj przypisanie' }) as HTMLButtonElement;
     expect(apply().disabled).toBe(true); // nothing edited
-    fireEvent.change(select('Urządzenie 1 Bass'), { target: { value: 'LSM 2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Dodaj urządzenie Bass' }));
-    expect(select('Urządzenie 2 Bass').value).toBe('FDD 1'); // the first device no track plays
-    fireEvent.change(select('Urządzenie 2 Bass'), { target: { value: 'FDD 6' } });
+    // The top note doubled on LSM 2 and FDD 9 instead of FDD 1.
+    fireEvent.click(box(bassTop, 'FDD 1'));
+    fireEvent.click(box(bassTop, 'LSM 2'));
+    fireEvent.click(box(bassTop, 'FDD 9'));
+    expect(shown('Nuta 1 Bass')).toBe('FDD 9, LSM 2');
+    const bassSecond = open('Nuta 2 Bass');
+    fireEvent.click(box(bassSecond, 'FDD 6'));
+    // One device plays one part: LSM 2 cannot also play the second note.
+    expect(box(bassSecond, 'LSM 2').disabled).toBe(true);
+    // A part left out keeps the positions of the others: the snare stays on HDD 2.
+    fireEvent.click(within(kick).getByRole('button', { name: '– (brak)' }));
     fireEvent.click(apply());
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
-      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'FDD 6'] },
-        { track: 1, devices: ['HDD 1', 'HDD 2', 'HDD 3'] }] }))).toBe(true));
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: [['FDD 9', 'LSM 2'], ['FDD 6']] },
+        { track: 1, devices: [[], ['HDD 2'], ['HDD 3']] }] }))).toBe(true));
     await waitFor(() => expect(screen.getByText('ręcznie')).toBeTruthy());
 
     // Export downloads the manual tracks in the format the backend saves.
@@ -438,7 +463,7 @@ describe('Surrklank interface', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Eksportuj JSON' }));
     expect(click).toHaveBeenCalled();
     expect(JSON.parse(await exported!.text())).toEqual({
-      song: 'demo', arranger: 'A v1', tracks: [{ track: 0, name: 'Bass', devices: ['LSM 2', 'FDD 6'] }],
+      song: 'demo', arranger: 'A v1', tracks: [{ track: 0, name: 'Bass', devices: [['FDD 9', 'LSM 2'], ['FDD 6']] }],
     });
 
     // Import applies tracks that match this song by index and name and skips the rest.
@@ -447,11 +472,17 @@ describe('Surrklank interface', () => {
     'demo.json', { type: 'application/json' });
     fireEvent.change(screen.getByLabelText('Importuj JSON'), { target: { files: [mapping] } });
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
-      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['FDD 4'] }] }))).toBe(true));
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: [['FDD 4']] }] }))).toBe(true));
     expect(screen.getByText(/Wczytano 1 ścieżek z demo.json; pominięto 1/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Importuj JSON'),
       { target: { files: [new File(['not json'], 'bad.json')] } });
     await waitFor(() => expect(screen.getByText(/bad.json nie jest plikiem przypisania/)).toBeTruthy());
+    // "Wyczyść wszystkie" sets every part of every track to "–"; applying saves them as skipped.
+    fireEvent.click(screen.getByRole('button', { name: 'Wyczyść wszystkie' }));
+    expect(['Nuta 1 Bass', 'Stopa Drums', 'Werbel Drums', 'Talerze Drums'].map(shown)).toEqual(['–', '–', '–', '–']);
+    fireEvent.click(apply());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: [] }, { track: 1, devices: [] }] }))).toBe(true));
     click.mockRestore();
   });
 
@@ -459,7 +490,7 @@ describe('Surrklank interface', () => {
     const song = {
       name: 'demo', revision: 2, length_s: 75, arranger: { variant: 'A', version: 1 },
       tracks: [{ index: 0, name: 'Bass', channel: 1, program: 33, drums: false, note_count: 40, lowest_key: 28,
-        highest_key: 52, devices: ['FDD 1'], voice: 'tone', rule: 'busiest' }],
+        highest_key: 52, devices: [['FDD 1']], voice: 'tone', rule: 'busiest' }],
       summary: { source_notes: 40, as_written: 40, shifted: 0, shortened: 0, omitted: {} },
       ranges_hz: { FDD: '50-200' },
     };
