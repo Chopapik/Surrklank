@@ -14,8 +14,8 @@ public static class PlanEncoder
 {
     public const ushort Format = 1;
     public const int HeaderSize = 8, RecordSize = 12;
-    // firmware plan::max_notes; also the size of one note list in ESP32 RAM (16 bytes a note).
-    public const int MaxNotes = 8192;
+    // firmware plan::max_notes: the 1 MiB song flash partition at 16 bytes a note.
+    public const int MaxNotes = 65536;
     // The engines' longest tone (fdd/lsm/hdd max_duration_ms).
     public const int MaxToneMs = 60000;
 

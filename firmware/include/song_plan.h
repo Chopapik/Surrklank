@@ -15,17 +15,30 @@
 namespace plan {
 constexpr uint16_t format = 1;
 constexpr size_t header_size = 8, record_size = 12;
-// 16 bytes of RAM per note; about 3000 notes is a long song.
-constexpr uint32_t max_notes = 8192;
+// The 1 MiB `song` partition (firmware/partitions.csv) holds 16-byte notes; about
+// 3000 notes is a long song, the arranger keeps over 10000 for a dense MIDI file.
+constexpr uint32_t max_notes = 65536;
+// Notes per Sink::store call: one 4 KiB flash sector, so every block erases one sector.
+constexpr uint32_t block_notes = 256;
+static_assert(sizeof(song::Note) == 16, "the song partition and max_notes assume 16-byte notes");
 
 // idle: no upload was begun. offset: a chunk did not continue where the last
 // ended (a lost write). size: more or fewer bytes than the header announced.
-enum class Error : uint8_t { none, idle, offset, size, checksum, format };
+// storage: the Sink could not keep a block (a flash erase or write failed).
+enum class Error : uint8_t { none, idle, offset, size, checksum, format, storage };
+
+// Where decoded notes go. `first` is the index of notes[0] in the song; blocks
+// arrive in order, each full (block_notes) except the last.
+class Sink {
+  public:
+    virtual ~Sink() = default;
+    virtual bool store(uint32_t first, const song::Note *notes, uint32_t count) = 0;
+};
 
 class Upload {
   public:
-    // `notes` has room for `count` notes and stays owned by the caller.
-    void begin(song::Note *notes, uint32_t count);
+    // `sink` takes `count` notes and must outlive the upload.
+    void begin(Sink &sink, uint32_t count);
     // One chunk at byte `offset` of the stream. Chunks must arrive in order;
     // after the first error every later chunk is ignored until begin().
     bool write(uint32_t offset, const uint8_t *data, size_t size);
@@ -38,7 +51,8 @@ class Upload {
   private:
     bool active_ = false;
     Error error_ = Error::idle;
-    song::Note *notes_ = nullptr;
+    Sink *sink_ = nullptr;
+    song::Note block_[block_notes];
     uint32_t count_ = 0, decoded_ = 0, received_ = 0, expected_ = 0, crc_ = 0;
     uint8_t pending_[record_size] = {};
     size_t pending_size_ = 0;

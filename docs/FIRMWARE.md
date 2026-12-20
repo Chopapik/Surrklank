@@ -31,9 +31,9 @@ actual link parameters are observed, not assumed.
 ## Maintenance and verification
 
 Firmware is flashed over USB only, because BLE OTA was unreliable and kept a
-static 64 KiB flash buffer plus a queue and task in RAM that the music player
-needs for notes. The partition table has one `factory` application
-(2 MiB) and no `otadata`, so there is no rollback or trial image; a bad image
+static 64 KiB flash buffer plus a queue and task in RAM. The partition table
+has one `factory` application (2 MiB), the 1 MiB `song` data partition
+(subtype 0x40) for the music player's notes, and no `otadata`, so there is no rollback or trial image; a bad image
 is fixed by flashing again over USB. The old `otadata` range 0xd000–0xf000
 stays unused, because NVS must keep its offset and size to keep stored drive
 settings.
@@ -76,7 +76,7 @@ the instruments instead of copying their checks:
 
 | Layer | Files | Owns |
 |---|---|---|
-| Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`), `player_mode.cpp` (`PLR`, FFF3 upload) | FFF1 text to instrument calls and back to the reply text; the player also keeps the song plan in RAM |
+| Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`), `player_mode.cpp` (`PLR`, FFF3 upload) | FFF1 text to instrument calls and back to the reply text; the player also keeps the song plan in the `song` flash partition |
 | Instruments | `instruments.cpp` over `fdd_engine`, `lsm_engine`, `hdd_engine`, `song_sequencer`, `service_bench` | the engines, the song sequencer, the start gate, the instruments owner, the ATX lock, stored drive settings, FDD reports and history |
 | Platform | `motion_bus.cpp`, `atx_power`, `ble_connection`, `drive_settings`, `led_boards` | 595/165 bus, motion task, bus power, ULT faults, LEDs, BLE |
 
@@ -562,10 +562,26 @@ list on the ESP32 clock: each record is start, length, instrument, device,
 voice (tone or HDD hit) and value (mHz, or hit strength 1–10). The backend
 arranges the MIDI file (docs/decisions/music-player.md) and uploads the plan
 over [FFF3](BLE-PROTOCOL.md#fff3-song-plan-upload); `player_mode.cpp` (modes
-layer) decodes it with `song_plan.cpp` into a heap buffer and turns the `PLR`
-commands into `instruments::song_*` calls. `PLR BEGIN` first calls
-`song_unload`, which is refused while the song plays or pauses, because the
-sequencer reads the notes in place.
+layer) decodes it with `song_plan.cpp` and turns the `PLR` commands into
+`instruments::song_*` calls. `PLR BEGIN` first calls `song_unload`, which is
+refused while the song plays or pauses, because the sequencer reads the notes
+in place.
+
+- The notes live in the 1 MiB `song` flash partition (16 bytes a note, at most
+  65536), because a dense MIDI file arranges to over 10000 notes and the heap
+  has no single free block that large. The decoder hands 256 notes (one 4 KiB
+  sector) at a time to `player_mode.cpp`, which erases that sector and writes
+  it, so RAM holds one block, not the song. After `PLR END` the partition is
+  memory-mapped and the sequencer reads it through the flash cache; the mapping
+  is dropped before the next upload, because writes under a live mapping could
+  leave stale notes in the cache.
+- Every sector erase and write (about 50 ms) pauses code running from flash on
+  both cores, so an upload may stall a Laboratory tone or HDD work; the song
+  itself never plays during an upload. A failed erase or write ends the upload
+  with `ERR PLR STORAGE`.
+- The song still counts as gone after a reset: the firmware does not reload
+  the partition at boot, because the backend would not know which plan is on
+  the ESP32.
 
 - A plan is refused as a whole before it plays: unsorted starts, a device out of
   range, a hit on anything but HDD, a value outside the engines' limits (FDD and

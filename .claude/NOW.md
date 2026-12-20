@@ -17,8 +17,9 @@ drives); DryWetMIDI's writer splits meta events into their own chunk, so test
 files are built type 1 with a tempo chunk or written SingleTrack.
 Waiting for user: understanding checks marked open in the log.
 Unverified: nothing of the player ran on hardware: FFF3 throughput and lost
-writes on macOS, heap for big songs (OTA removal freed about 66 KB static RAM plus its queue
-and task; flcl/level1 failed with ERR PLR MEMORY before), 2 ms select lead, ramp after rests, CPU
+writes on macOS, songs now stored in the 1 MiB `song` flash partition
+(needs a USB flash for the new partition table; sector erase
+stalls during upload and mmap on the device are untested), 2 ms select lead, ramp after rests, CPU
 load. backend/checks/test_laboratory_timing.py fails before this work (its
 fake LaboratoryState lacks DeviceCount).
 Read first: docs/decisions/music-player.md, docs/BLE-PROTOCOL.md#fff3-song-plan-upload,

@@ -1,19 +1,55 @@
 #include "player_mode.h"
 #include "instruments.h"
 #include "song_plan.h"
+#include "esp_log.h"
+#include "esp_partition.h"
 #include <cctype>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
 using instruments::Result;
 
 // FFF1 and FFF3 callbacks both run in the BLE host task, so the upload needs
-// no lock of its own; the sequencer reads the notes only after song_load.
+// no lock of its own. The notes live in the `song` flash partition: the upload
+// erases and writes it one 4 KiB sector at a time, and after PLR END the
+// partition is mapped into the data address space, so the sequencer reads the
+// notes through the flash cache as an ordinary array.
 namespace {
-song::Note *notes = nullptr;
-uint32_t capacity = 0, count = 0;
+constexpr const char *tag = "player";
+constexpr esp_partition_subtype_t song_subtype = esp_partition_subtype_t(0x40);
+uint32_t count = 0;
 plan::Upload receiver;
+esp_partition_mmap_handle_t mapping = 0;
+bool mapped = false;
+
+const esp_partition_t *partition() {
+    static const esp_partition_t *found =
+        esp_partition_find_first(ESP_PARTITION_TYPE_DATA, song_subtype, "song");
+    return found;
+}
+
+// Writing flash while the old song is mapped would let the cache serve stale
+// notes, so the mapping goes before an upload and comes back after it.
+void unmap() {
+    if (mapped)
+        esp_partition_munmap(mapping);
+    mapped = false;
+}
+
+// Erases the block's sector, then writes it. A block is one sector (static_assert below).
+struct Flash : plan::Sink {
+    bool store(uint32_t first, const song::Note *notes, uint32_t n) override {
+        const esp_partition_t *part = partition();
+        const size_t offset = size_t(first) * sizeof(song::Note);
+        esp_err_t err = esp_partition_erase_range(part, offset, part->erase_size);
+        if (err == ESP_OK)
+            err = esp_partition_write(part, offset, notes, n * sizeof(song::Note));
+        if (err != ESP_OK)
+            ESP_LOGE(tag, "song flash at %u: %s", unsigned(offset), esp_err_to_name(err));
+        return err == ESP_OK;
+    }
+} flash;
+static_assert(plan::block_notes * sizeof(song::Note) == 4096, "one block is one flash sector");
 
 void error_reply(char *reply, size_t size, const char *reason) {
     int length = snprintf(reply, size, "ERR PLR %s", reason);
@@ -24,18 +60,16 @@ void error_reply(char *reply, size_t size, const char *reason) {
 void begin(uint32_t total, char *reply, size_t size) {
     if (total == 0 || total > plan::max_notes)
         return error_reply(reply, size, "invalid");
+    // An image flashed with an older partition table has no song partition.
+    const esp_partition_t *part = partition();
+    if (!part || part->erase_size != 4096 || size_t(total) * sizeof(song::Note) > part->size)
+        return error_reply(reply, size, "memory");
     // The old notes may still be playing; they are replaced only when the song is over.
     if (!instruments::song_unload())
         return error_reply(reply, size, "busy");
-    if (total > capacity) {
-        free(notes);
-        notes = static_cast<song::Note *>(malloc(sizeof(song::Note) * total));
-        capacity = notes ? total : 0;
-        if (!notes)
-            return error_reply(reply, size, "memory");
-    }
+    unmap();
     count = total;
-    receiver.begin(notes, total);
+    receiver.begin(flash, total);
     snprintf(reply, size, "PLR OK");
 }
 
@@ -43,7 +77,12 @@ void end(uint32_t crc, char *reply, size_t size) {
     const plan::Error error = receiver.finish(crc);
     if (error != plan::Error::none)
         return error_reply(reply, size, plan::name(error));
-    const song::Problem problem = instruments::song_load(notes, count);
+    const void *notes = nullptr;
+    if (esp_partition_mmap(partition(), 0, size_t(count) * sizeof(song::Note), ESP_PARTITION_MMAP_DATA, &notes,
+                           &mapping) != ESP_OK)
+        return error_reply(reply, size, "memory");
+    mapped = true;
+    const song::Problem problem = instruments::song_load(static_cast<const song::Note *>(notes), count);
     if (problem != song::Problem::none)
         return error_reply(reply, size, song::name(problem));
     snprintf(reply, size, "PLR LOADED %lu %lu", (unsigned long)count,

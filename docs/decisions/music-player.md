@@ -48,9 +48,10 @@ Round 1, agreed 2026-12-20.
 
 ### Whole plan uploaded once, then PLAY
 - Decision: the backend sends the complete plan over BLE, the ESP32 keeps it
-  in RAM and plays it on its own clock.
-- Why: playback timing does not depend on BLE delays; a song of about 3000
-  events x 8 bytes (about 24 KB) fits in RAM.
+  in its `song` flash partition and plays it on its own clock.
+- Why: playback timing does not depend on BLE delays; a dense MIDI file
+  arranges to over 10000 notes x 16 bytes, more than the heap's largest free
+  block, while 1 MiB of flash holds 65536 notes.
 - Rejected alternative: streaming chunks during playback (a BLE stall would
   mean a missing note or silence, plus underrun handling).
 - Understanding: open
@@ -155,8 +156,9 @@ Round 3, agreed 2026-12-20.
   arranger must not touch parsing, upload or playback.
 - Understanding: open
 
-### One song in RAM
-- Decision: the ESP32 holds one song in RAM (lost at power-off). Panel NEXT
+### One song in flash
+- Decision: the ESP32 holds one song in its `song` flash partition and forgets
+  it at reset. Panel NEXT
   stays unused in this version (PREV restarts, see "Play, pause, stop").
 - Rejected alternative: several songs in flash.
 - Understanding: accepted without check

@@ -4,7 +4,8 @@
 
 // Player mode (docs/FIRMWARE.md#firmware-layers): FFF1 "PLR ..." commands and the
 // FFF3 song upload turned into instruments::song_* calls. The song plan lives in
-// RAM here until the next upload; the sequencer and the gate live in instruments.
+// the `song` flash partition until the next upload; the sequencer and the gate
+// live in instruments.
 namespace player {
 // FFF1 "PLR ..." commands (docs/BLE-PROTOCOL.md#fff1-commands-and-replies).
 void command(const char *text, char *reply, size_t capacity);

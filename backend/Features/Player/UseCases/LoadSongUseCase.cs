@@ -62,7 +62,8 @@ public static class LoadSongUseCase
     {
         "ERR COMMAND" => "The firmware has no music player; upload the current firmware",
         "ERR PLR BUSY" => "A song is playing or paused on the ESP32; stop it first",
-        "ERR PLR MEMORY" => "The ESP32 has no free memory for this many notes",
+        "ERR PLR MEMORY" => "The ESP32 has no song flash partition for this many notes; flash the current firmware over USB",
+        "ERR PLR STORAGE" => "The ESP32 could not write the song to its flash; try again",
         "ERR PLR OFFSET" => "A song write was lost on the way; try again",
         "ERR PLR SIZE" => "The ESP32 received a different number of song bytes than announced; try again",
         "ERR PLR CHECKSUM" => "The song arrived damaged (CRC mismatch); try again",

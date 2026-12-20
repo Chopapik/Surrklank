@@ -16,10 +16,10 @@ uint32_t crc32(uint32_t crc, const uint8_t *data, size_t size) {
     return ~crc;
 }
 
-void Upload::begin(song::Note *notes, uint32_t count) {
+void Upload::begin(Sink &sink, uint32_t count) {
     active_ = true;
     error_ = Error::none;
-    notes_ = notes;
+    sink_ = &sink;
     count_ = count;
     decoded_ = received_ = crc_ = 0;
     expected_ = uint32_t(header_size + record_size * count);
@@ -65,13 +65,23 @@ void Upload::take(uint8_t byte) {
         error_ = Error::format;
         return;
     }
-    song::Note &note = notes_[decoded_++];
+    if (decoded_ >= count_) { // the header's count is checked, but stay inside the sink
+        error_ = Error::size;
+        return;
+    }
+    const uint32_t slot = decoded_ % block_notes;
+    song::Note &note = block_[slot];
+    note = song::Note{};
     note.start_ms = read32(pending_);
     note.value = read32(pending_ + 4);
     note.length_ms = read16(pending_ + 8);
     note.instrument = song::Instrument(instrument);
     note.voice = kind & 0x10 ? song::Voice::hit : song::Voice::tone;
     note.device = pending_[11];
+    ++decoded_;
+    // A full block, or the song's last note, goes to the sink.
+    if ((slot + 1 == block_notes || decoded_ == count_) && !sink_->store(decoded_ - slot - 1, block_, slot + 1))
+        error_ = Error::storage;
 }
 
 Error Upload::finish(uint32_t crc) {
@@ -94,6 +104,7 @@ const char *name(Error error) {
     case Error::offset: return "offset";
     case Error::size: return "size";
     case Error::checksum: return "checksum";
+    case Error::storage: return "storage";
     default: return "format";
     }
 }
