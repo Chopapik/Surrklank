@@ -6,7 +6,7 @@ service-mode, LSM and HDD hosted services. Vite is a separate development server
 and `/ws` to ASP.NET. The ESP32 is the BLE GATT server; ASP.NET is its client.
 
 Backend code is grouped under `backend/Features/`: `Connection`, `Atx`,
-`Drives`, `Diagnostics`, `Service`, `Lsm`, `Hdd`, `Firmware`, `Laboratory` and
+`Drives`, `Diagnostics`, `Service`, `Lsm`, `Hdd`, `Player`, `Firmware`, `Laboratory` and
 `Application`. Each feature owns its controller, service and
 DTOs. `Shared/Http/LocalOrigin.cs` holds the origin check reused by HTTP and
 WebSocket boundaries. The composition root remains `backend/Program.cs`.
@@ -24,6 +24,8 @@ WebSocket boundaries. The composition root remains `backend/Program.cs`.
 | `ServiceBenchService` | Service mode: `PUT /api/service` (`{"enabled":true}`), `POST /api/service/fdd`, `/step`, `/actuator/eep`, `/actuator/bridge`, `/led-test`, `/led-set`, `/line`, `/stop`; one short reservation per command; reads `SVC INFO` every 500 ms while the mode is on and publishes it as `service` in the `state` message |
 | `LsmService` | LSM Laboratory: `POST /api/lsm/play` (`{"motors":[1,3],"frequency_hz":220,"duration_ms":2000}`), `/stop` (`{"motor":1}`), `/stop/all`, `PUT /api/lsm/drive` (`{"drive":"wave"}` or `"full"`); one short reservation per command; reads `LSM INFO` once per BLE session and every 500 ms while a motor plays, and `LSM DRIVE` once per session and after a change, published as `lsm` (with `drive`) in the `state` message (null on firmware without LSM) |
 | `HddService` | HDD Laboratory: `POST /api/hdd/play` (`{"drives":[1,3],"frequency_hz":110,"duration_ms":2000}`), `/hit` (`{"drives":[1],"push_ms":[10,…]}`, eight strengths), `/beat` (`{"bpm":120,"bars":4,"pattern":["x...x...x...x...",…],"push_ms":[10,…]}`, eight 16-step strings), `/stop` (`{"drive":1}`), `/stop/all`, `PUT /api/hdd/direction` (`{"drive":1,"reversed":true}`); one short reservation per request; reads `HDD INFO` once per BLE session and every 500 ms while a drive is active, published as `hdd` in the `state` message (null on firmware without HDD) |
+| `PlayerService` | Music player, arranging only so far: `POST /api/player/song` (multipart field `file`, a MIDI file up to 1 MB) reads it with DryWetMIDI into tracks (one per channel of each track chunk, times in seconds after the tempo map) and arranges it; `PUT /api/player/mapping` (`{"overrides":[{"track":0,"devices":["LSM 2","HDD 5"]}]}`, an empty list skips the track) re-arranges with hand-mapped tracks; `GET /api/player/song` returns the current one; responses name the arranger as `{"variant":"A","version":1}`. Holds one song in memory and talks to no device yet |
+| `IArranger` / `ArrangerA` | Allocation algorithm, swappable: song in, plan out (note list with provenance: every source note is played, octave-shifted or omitted with a reason). Each arranger is named by a variant (thesis letter A, B, C) and a version kept as separate fields, shown "A v1", because results are grouped by variant. A v1 rules: drums on HDD 1-3 as hits, the vocal track (General MIDI voice programs or a name with vocal, vox, voice, lead, choir) doubled on LSM 1 and HDD 4, other tracks on FDD 1-12 then LSM 2-4 then LSM 1, busiest first, skyline for chords, nominal ranges FDD 50-200, LSM 50-500, HDD 100-500 Hz. Rules and reasons: `docs/decisions/music-player.md` |
 | `LaboratoryService` | Validate stop requests and exchange Laboratory commands |
 | `PlayLaboratoryBatchUseCase` | Validate, prepare, await readiness and commit an FDD batch |
 | `LaboratoryState` | Merge FFF2 device telemetry and FFF1 snapshots; invalidate lost state |
@@ -170,8 +172,9 @@ requests and browser WebSockets. See [request and state flow](#request-and-state
 
 ## Current limits
 
-FDD, LSM and HDD Laboratory playback are implemented; MIDI playback is not.
-HDD playback has not run on hardware yet.
+FDD, LSM and HDD Laboratory playback are implemented. The music player reads and
+arranges MIDI files but cannot upload or play them yet.
+HDD playback sounds good by ear in user tests; it is not measured.
 Remote panel PREV/PLAY/NEXT presses arrive as FFF2 type 6 and are dropped
 until a MIDI player consumes them; `AtxService` turns `ERR PANEL` into a
 "panel not connected" message.

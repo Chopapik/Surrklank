@@ -45,8 +45,9 @@
 
 - Launch ASP.NET with `python3 run.py` (Windows: `py run.py`). It serves
   <http://127.0.0.1:5173>. Do not use Docker or the archived TCP gateway.
-- After backend changes run `dotnet build backend/Surrklank.csproj` and the
-  applicable `backend/checks/test_*.py`.
+- After backend changes run `dotnet build backend/Surrklank.csproj`,
+  `dotnet test tests/Surrklank.Tests` (xUnit, the player arranger and MIDI
+  reader) and the applicable `backend/checks/test_*.py`.
 - After frontend changes run `npm --prefix frontend run build` and the ASP.NET
   build. Run `npm --prefix frontend test` for affected UI behavior.
 - After firmware changes run `pio run -d firmware -e esp32` and applicable

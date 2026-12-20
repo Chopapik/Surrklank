@@ -17,7 +17,7 @@ ensemble what to play over Bluetooth LE.
 **Where it stands:** the mainboard, the remote panel, two FDD modules and one
 actuator module work on the bench. The app plays tones on up to 12 floppy
 drives and four LSMs; LSM playback is still being brought up on the bench,
-hard-drive playback (tones and rhythm) has not run on hardware yet, and MIDI
+hard-drive tones and rhythm play and sound good by ear (not measured), and MIDI
 playback is not built. Details in the
 [bring-up state](docs/FIRMWARE.md#bring-up-chain-test).
 

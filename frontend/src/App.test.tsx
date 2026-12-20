@@ -385,6 +385,47 @@ describe('Surrklank interface', () => {
     expect(button('Uderz HDD 6').disabled).toBe(true);
   });
 
+  it('shows the arranged MIDI tracks and sends a manual mapping', async () => {
+    const song = {
+      name: 'demo', length_s: 75, arranger: { variant: 'A', version: 1 },
+      tracks: [
+        { index: 0, name: 'Bass', channel: 1, program: 33, drums: false, note_count: 40, lowest_key: 28,
+          highest_key: 52, devices: ['FDD 1'], voice: 'tone', rule: 'busiest' },
+        { index: 1, name: 'Drums', channel: 10, program: null, drums: true, note_count: 90, lowest_key: 36,
+          highest_key: 46, devices: ['HDD 1', 'HDD 2', 'HDD 3'], voice: 'hit', rule: 'drums' },
+      ],
+      summary: { source_notes: 130, as_written: 100, shifted: 20, shortened: 3, omitted: { drum_sound_unmapped: 10 } },
+      ranges_hz: { FDD: '50-200', LSM: '50-500', HDD: '100-500' },
+    };
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/player/song') return new Response(JSON.stringify(song), { status: 200 });
+      if (url === '/api/player/mapping') {
+        const body = JSON.parse(String(init?.body)) as { overrides: { track: number; devices: string[] }[] };
+        const devices = body.overrides[0]?.devices ?? ['FDD 1'];
+        return new Response(JSON.stringify({ ...song, tracks: [{ ...song.tracks[0], devices, rule: 'manual' }, song.tracks[1]] }),
+          { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+    renderApp();
+    const file = new File([new Uint8Array([0x4d, 0x54, 0x68, 0x64])], 'demo.mid', { type: 'audio/midi' });
+    fireEvent.change(screen.getByLabelText('Plik MIDI'), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByText(/demo · 1:15/)).toBeTruthy());
+    expect(screen.getByText(/aranżera A v1/)).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/song' && init?.body instanceof FormData)).toBe(true);
+    expect(screen.getByText('E1–E3')).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Urządzenia Drums' }) as HTMLInputElement).value).toBe('HDD 1 + HDD 2 + HDD 3');
+    expect(screen.getByText(/dźwięk perkusji bez HDD 10/)).toBeTruthy();
+    const apply = () => screen.getByRole('button', { name: 'Zastosuj przypisanie' }) as HTMLButtonElement;
+    expect(apply().disabled).toBe(true); // nothing edited
+    fireEvent.change(screen.getByRole('textbox', { name: 'Urządzenia Bass' }), { target: { value: 'LSM 2 + HDD 5' } });
+    fireEvent.click(apply());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'HDD 5'] }] }))).toBe(true));
+    await waitFor(() => expect(screen.getByText('ręcznie')).toBeTruthy());
+  });
+
   it('does not lock controls during short background reservations', async () => {
     const { socket } = renderApp();
     await establishConnection(socket);

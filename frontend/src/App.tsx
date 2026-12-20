@@ -7,6 +7,7 @@ import { describeActuators } from './features/atx/power';
 import { ServiceSection } from './features/service/ServiceSection';
 import { HddSection } from './features/hdd/HddSection';
 import { LsmSection } from './features/lsm/LsmSection';
+import { PlayerSection } from './features/player/PlayerSection';
 import { AdvancedSettingsSection } from './features/settings/AdvancedSettingsSection';
 import { controlStyle, preStyle, sectionStyle } from './shared/ui/styles';
 import { firmwareStageLabel, lastFirmwareAt } from './features/firmware/firmwareStage';
@@ -94,6 +95,8 @@ export function App() {
       {/* FDD playing does not block LSM or HDD: they use separate output branches. */}
       <LsmSection busy={firmware.busy || uploadPending} />
       <HddSection busy={firmware.busy || uploadPending} />
+
+      <PlayerSection />
 
       <section className={sectionStyle}>
         <h2 className="text-[20px]">Linie SELECT napędów</h2>

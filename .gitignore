@@ -11,6 +11,8 @@ firmware/sdkconfig.esp32.old
 
 backend/bin/
 backend/obj/
+tests/*/bin/
+tests/*/obj/
 
 .idea/
 *.DotSettings.user
