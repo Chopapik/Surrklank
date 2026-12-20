@@ -245,6 +245,7 @@ void worker(void *) {
                     bus_test_due += bus_test_step_us;
                 }
                 now = esp_timer_get_time();
+                instruments::tick_song(now);
                 instruments::tick_fdd(now, fdd::track0_inputs(inputs.fdd));
                 // After the FDD frames, so LSM and HDD leave FDD timing unchanged.
                 // The LED test keeps every slot asleep.

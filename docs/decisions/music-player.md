@@ -63,7 +63,9 @@ Round 1, agreed 2026-12-20.
   set by the user 2026-12-20; notes outside it move by whole octaves into it,
   otherwise they are omitted with a reason. The plan marks this range as
   "nominal, not measured". Other ranges in variant (a), also set by the user
-  2026-12-20: LSM 50-500 Hz, HDD 100-500 Hz.
+  2026-12-20: LSM 50-300 Hz, HDD 100-500 Hz. LSM was first 50-500 Hz; the
+  user lowered it to 300 Hz the same day, because the firmware LSM engine
+  refuses rates above 300 Hz (CPU load) and would reject the whole plan.
 - Why: no instrument has been characterized on the PCB platform yet (the last
   recordings are from November, on the hand-wired set), and (a) needs no
   profile; it is also the thesis baseline, so it is not wasted work.
@@ -261,6 +263,12 @@ Backend `backend/Features/Player/`:
   `ReserveAsync`), step 3.
 - Tests: `tests/Surrklank.Tests/` (xUnit, outside `backend/` because the web
   project would otherwise compile the test files).
+
+Step 2 built 2026-12-20: `firmware/src/song_sequencer.cpp` (+ header),
+FDD engine song mode (`prepare_song`, `hold`, `note`, `rest`, phase
+`holding`), HDD hit strength, `instruments::song_*` and the `tick_song` hook;
+host tests `test_song_sequencer.py`, additions to `test_fdd.py`,
+`test_hdd_engine.py`, `test_instruments.py`. Not on hardware.
 
 Step 1 built 2026-12-20: `Midi/Song.cs`, `Midi/MidiSongReader.cs`,
 `Plan/PerformancePlan.cs`, `Arrangers/IArranger.cs`, `Arrangers/ArrangerA.cs`,

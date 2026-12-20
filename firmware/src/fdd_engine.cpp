@@ -13,6 +13,9 @@ constexpr int64_t seek_period = 10000, direction_guard = 5000;
 constexpr unsigned seek_limit = 120;
 constexpr uint32_t startup_threshold = 200000, startup_rate = 100000;
 constexpr unsigned startup_length = 8;
+// A drive released between notes gets SELECT this long before its first STEP;
+// whether a drive needs it at all is not measured.
+constexpr int64_t select_lead = 2000;
 } // namespace
 bool fdd::Engine::busy() const {
     for (const auto &d : drives)
@@ -34,6 +37,7 @@ void fdd::Engine::phase(Drive &d, Phase next, int64_t now) {
     d.step_low = false;
     d.seek = 0;
     d.due = now + (d.state.phase == Phase::playing && d.state.rate >= startup_threshold ? 15000 : direction_guard);
+    d.guard = d.due;
     d.deadline = now + 2000000;
     ++d.state.sequence;
 }
@@ -124,6 +128,74 @@ void fdd::Engine::abort(uint32_t batch, int64_t now) {
             d.parking_requested = true;
         }
 }
+bool fdd::Engine::prepare_song(uint32_t batch, DriveMask devices, int64_t now) {
+    if (!begin(batch, devices, now))
+        return false;
+    for (int i = 0; i < count; ++i)
+        if (devices & (1 << i)) {
+            drives[i].configured = true;
+            drives[i].song = true;
+        }
+    return prepare(batch, now);
+}
+bool fdd::Engine::hold(uint32_t batch, int64_t now) {
+    if (batch != pending)
+        return false;
+    for (int i = 0; i < count; ++i)
+        if ((mask & (1 << i)) && (drives[i].state.phase != Phase::ready || !drives[i].song))
+            return false;
+    for (int i = 0; i < count; ++i)
+        if (mask & (1 << i)) {
+            auto &d = drives[i];
+            d.leg = 0;
+            d.keep_select = false;
+            d.state.toward_zero = false;
+            d.state.left = false;
+            d.state.rate = 0;
+            d.state.phase = Phase::holding;
+            d.due = now;
+            ++d.state.sequence;
+        }
+    pending = 0;
+    mask = 0;
+    return true;
+}
+bool fdd::Engine::note(int device, uint32_t rate, int64_t now) {
+    if (device < 1 || device > count || rate < 1000 || rate > 300000)
+        return false;
+    auto &d = drives[device - 1];
+    if (!d.song || (d.state.phase != Phase::holding && d.state.phase != Phase::playing))
+        return false;
+    const int64_t period = 1000000000LL / rate;
+    if (d.state.phase == Phase::playing) {
+        // Retune: the next pulse comes no later than one new period from now,
+        // but never inside the guard after a DIR change.
+        if (d.due > now + period)
+            d.due = now + period > d.guard ? now + period : d.guard;
+    } else {
+        // After a rest the head is still, so a high rate ramps up again.
+        d.startup_steps = 0;
+        d.due = d.keep_select ? now : now + select_lead;
+        d.state.phase = Phase::playing;
+        d.started = now;
+        d.keep_select = false;
+    }
+    d.state.rate = rate;
+    d.state.duration = 0;
+    ++d.state.sequence;
+    return true;
+}
+void fdd::Engine::rest(int device, bool keep_select, int64_t now) {
+    if (device < 1 || device > count)
+        return;
+    auto &d = drives[device - 1];
+    if (!d.song || d.parking_requested || (d.state.phase != Phase::playing && d.state.phase != Phase::holding))
+        return;
+    d.state.phase = Phase::holding;
+    d.keep_select = keep_select;
+    d.due = now;
+    ++d.state.sequence;
+}
 void fdd::Engine::stop(int device, int64_t now) {
     if (device < 1 || device > count)
         return;
@@ -193,7 +265,7 @@ void fdd::Engine::tick(int64_t now, DriveMask track0) {
             continue;
         }
         // Finish the current pulse, then leave the head in place until the next preparation.
-        if (s.phase == Phase::playing && s.elapsed >= s.duration && !d.parking_requested) {
+        if (s.phase == Phase::playing && !d.song && s.elapsed >= s.duration && !d.parking_requested) {
             phase(d, Phase::stopped, now);
             continue;
         }
@@ -243,6 +315,7 @@ void fdd::Engine::tick(int64_t now, DriveMask track0) {
             s.return_steps = 0;
             d.seek = 0;
             d.due = now + (d.state.phase == Phase::playing && d.state.rate >= startup_threshold ? 15000 : direction_guard);
+            d.guard = d.due;
             ++s.sequence;
             continue;
         }
@@ -318,7 +391,8 @@ fdd::Frame fdd::Engine::outputs() const {
         // Every select line and MOTOR stay inactive (HIGH) except the configured select.
         image |= output_mask(i, Line::ds0) | output_mask(i, Line::ds1) | output_mask(i, Line::ds2) |
                  output_mask(i, Line::motor);
-        if (active(d.state.phase))
+        // A song drive resting between notes releases SELECT, so its LED shows when it plays.
+        if (active(d.state.phase) && !(d.state.phase == Phase::holding && !d.keep_select))
             image &= ~output_mask(i, select[i]);
         if (!d.step_low)
             image |= output_mask(i, Line::step);
@@ -356,6 +430,8 @@ const char *fdd::name(Phase p) {
         return "error";
     case Phase::stopped:
         return "stopped";
+    case Phase::holding:
+        return "holding";
     default:
         return "unknown";
     }

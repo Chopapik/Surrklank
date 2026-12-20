@@ -50,6 +50,8 @@ struct Drive {
     // When this drive last woke its slot (coil off -> on); ULT is ignored for
     // actuator::ult_blank_us after it.
     int64_t woke = 0;
+    // Push of the current hit when hit() was given a strength; 0 = push_ms.
+    int64_t push_us = 0;
 };
 struct Beat {
     bool active = false;
@@ -72,7 +74,9 @@ class Engine {
     Result set_push(const unsigned (&ms)[count]);
     // Every start is accepted or refused as a whole. `faults`: bit k = slot k.
     Result play(Mask drives, uint32_t rate_mhz, uint32_t duration_ms, int faults, int64_t now);
-    Result hit(Mask drives, int faults, int64_t now);
+    // tenths: strength 1-10 of the drive's push time (music player velocity); a
+    // push never gets shorter than 1 ms.
+    Result hit(Mask drives, int faults, int64_t now, unsigned tenths = 10);
     Result start_beat(uint32_t bpm, uint32_t bars, const uint16_t (&pattern)[count], int faults, int64_t now);
     // A tone lands softly; a hit or beat drive lets go at once.
     void stop(int drive, int64_t now);
@@ -90,6 +94,7 @@ class Engine {
     void tick_beat(int64_t now);
     void tick_tone(Drive &drive, int64_t now);
     void tick_hit(int index, int64_t now);
+    int64_t push_time(int index) const;
 };
 // Drives whose slot reports a ULT fault; one fault covers both drives of a slot.
 Mask faulted(int faults);

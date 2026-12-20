@@ -85,7 +85,10 @@ enum class Phase : uint8_t {
     parking,
     parked,
     error,
-    stopped
+    stopped,
+    // Music player: homed and silent between notes; the head stays where the last
+    // note left it, SELECT only while paused (Drive::keep_select).
+    holding
 };
 enum class Error : uint8_t {
     none,
@@ -108,8 +111,12 @@ struct State {
 struct Drive {
     State state;
     bool configured = false, step_low = false, parking_requested = false;
+    // song: owned by the music player (no duration, notes from Engine::note);
+    // keep_select: SELECT stays asserted while holding (pause).
+    bool song = false, keep_select = false;
     unsigned leg = 0, seek = 0, startup_steps = 0;
-    int64_t due = 0, raised = 0, started = 0, deadline = 0;
+    // guard: no STEP before this time after a DIR change (a retune keeps it).
+    int64_t due = 0, raised = 0, started = 0, deadline = 0, guard = 0;
 };
 class Engine {
   public:
@@ -127,6 +134,16 @@ class Engine {
     bool prepare(uint32_t batch, int64_t now);
     bool commit(uint32_t batch, int64_t now);
     void abort(uint32_t batch, int64_t now);
+    // Music player (docs/FIRMWARE.md#music-player-sequencer). prepare_song homes the
+    // drives as one batch; once every one is ready, hold() makes them song drives
+    // that wait silently for notes.
+    bool prepare_song(uint32_t batch, DriveMask devices, int64_t now);
+    bool hold(uint32_t batch, int64_t now);
+    // Plays a holding song drive at `rate` (mHz of STEP pulses), or retunes a
+    // playing one without re-homing: leg, position and direction stay.
+    bool note(int device, uint32_t rate, int64_t now);
+    // A playing song drive falls silent; the current pulse finishes.
+    void rest(int device, bool keep_select, int64_t now);
     void stop(int device, int64_t now);
     void stop_all(int64_t now);
     // Bus power ended (ATX OFF or PWR_OK lost): active drives fail with

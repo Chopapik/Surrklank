@@ -6,6 +6,8 @@
 #include "laboratory_timing.h"
 #include "lsm_engine.h"
 #include "service_bench.h"
+#include "song_sequencer.h"
+#include <cstddef>
 #include <cstdint>
 
 // Instruments layer (docs/FIRMWARE.md#firmware-layers): the FDD, LSM and HDD
@@ -57,8 +59,25 @@ void fdd_stop_all();
 Result set_fdd_select(int device, fdd::Line line);
 void fdd_select_lines(fdd::Line (&lines)[fdd::count]);
 
-// Every FDD, LSM and HDD stops (panel STOP).
+// Every FDD, LSM and HDD stops (panel STOP), a song included.
 void stop_all();
+
+// Music player (docs/FIRMWARE.md#music-player-sequencer). The notes stay owned by
+// the caller until the next load. song_play passes the start gate as Mode::player
+// and holds the instruments and the ATX lock until the song is over and parked.
+song::Problem song_load(const song::Note *notes, size_t count);
+Result song_play();
+bool song_pause();
+bool song_resume();
+// PREV: back to the start without a stop.
+bool song_restart();
+void song_stop();
+struct SongStatus {
+    song::State state = song::State::empty;
+    uint32_t position_ms = 0, length_ms = 0, started = 0, refused = 0;
+    size_t count = 0;
+};
+SongStatus song_status();
 
 // Copies for status replies.
 fdd::State fdd_state(int device);
@@ -97,6 +116,9 @@ void bus_lost(int64_t now);
 // Earliest deadline of any instrument, or INT64_MAX.
 int64_t next_deadline();
 void tick_bench(int64_t now, int faults);
+// Starts and ends song notes due now; before tick_fdd, so a note's first STEP
+// goes out in the same pass.
+void tick_song(int64_t now);
 // Advances FDD drives and latches their frames, completing every STEP pulse.
 void tick_fdd(int64_t now, fdd::DriveMask track0);
 // Advances LSM and HDD; returns the actuator module frame (bench frame in service).

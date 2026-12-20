@@ -97,6 +97,19 @@ public sealed class ArrangerATests
     }
 
     [Fact]
+    public void LsmNoteStaysAtOrBelowTheFirmwareLimitOf300Hz()
+    {
+        // E4 330 Hz sung: LSM 1 plays it an octave down, HDD 4 (up to 500 Hz) as written.
+        SongNote sung = Note(64, 0);
+        PerformancePlan plan = _arranger.Arrange(SongOf(Track(0, "Lead Vocal", sung)), []);
+
+        PlanNote lsm = plan.Notes.Single(note => note.Device.ToString() == "LSM 1");
+        PlanNote hdd = plan.Notes.Single(note => note.Device.ToString() == "HDD 4");
+        Assert.Equal(-1, lsm.OctaveShift);
+        Assert.Equal(0, hdd.OctaveShift);
+    }
+
+    [Fact]
     public void VocalTrackIsDoubledOnLsm1AndHdd4()
     {
         SongNote sung = Note(64, 0);

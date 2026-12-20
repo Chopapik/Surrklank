@@ -113,13 +113,76 @@ void report_worker(void *) {
             }
     }
 }
+// Music player: the sequencer drives the engines directly; every call already
+// runs under motion::Guard (motion task or a song_* call).
+song::Sequencer sequencer;
+uint32_t song_batch_counter = 0;
+class SongOutput final : public song::Output {
+  public:
+    int64_t now = 0;
+    uint32_t batch = 0;
+    fdd::DriveMask mask = 0;
+    bool fdd_prepare(fdd::DriveMask drives) override {
+        // High numbers keep song batches apart from the backend's Laboratory batches.
+        batch = 0xF0000000u | (++song_batch_counter & 0x0FFFFFFFu);
+        mask = drives;
+        return fdd_engine.prepare_song(batch, drives, now);
+    }
+    song::Homing fdd_homing() override {
+        bool ready = true;
+        for (int i = 0; i < fdd::count; ++i)
+            if (mask & (1 << i)) {
+                const fdd::Phase phase = fdd_engine.drives[i].state.phase;
+                if (phase == fdd::Phase::error)
+                    return song::Homing::failed;
+                ready &= phase == fdd::Phase::ready;
+            }
+        // The engine drops a batch whose member failed or whose lease ran out.
+        if (fdd_engine.pending != batch)
+            return song::Homing::failed;
+        return ready ? song::Homing::ready : song::Homing::homing;
+    }
+    bool fdd_hold() override { return fdd_engine.hold(batch, now); }
+    bool fdd_failed() override {
+        for (int i = 0; i < fdd::count; ++i)
+            if ((mask & (1 << i)) && fdd_engine.drives[i].state.phase == fdd::Phase::error)
+                return true;
+        return false;
+    }
+    bool fdd_note(int drive, uint32_t rate_mhz) override { return fdd_engine.note(drive, rate_mhz, now); }
+    void fdd_rest(int drive, bool keep_select) override { fdd_engine.rest(drive, keep_select, now); }
+    void fdd_park(fdd::DriveMask drives) override {
+        for (int i = 0; i < fdd::count; ++i)
+            if (drives & (1 << i))
+                fdd_engine.stop(i + 1, now);
+    }
+    bool lsm_note(int motor, uint32_t rate_mhz, uint32_t length_ms) override {
+        return lsm_engine.start(lsm::Mask(1u << (motor - 1)), rate_mhz, length_ms, motion::faults(), now,
+                                lsm_coil_drive);
+    }
+    void lsm_rest(int motor) override { lsm_engine.stop(motor); }
+    bool hdd_tone(int drive, uint32_t rate_mhz, uint32_t length_ms) override {
+        return hdd_engine.play(hdd::Mask(1u << (drive - 1)), rate_mhz, length_ms, motion::faults(), now) ==
+               hdd::Result::ok;
+    }
+    bool hdd_hit(int drive, unsigned strength) override {
+        return hdd_engine.hit(hdd::Mask(1u << (drive - 1)), motion::faults(), now, strength) == hdd::Result::ok;
+    }
+    void hdd_rest(int drive) override { hdd_engine.stop(drive, now); }
+};
+SongOutput song_output;
+song::Output &song_out(int64_t now) {
+    song_output.now = now;
+    return song_output;
+}
 bool instruments_idle() {
-    return !fdd_engine.busy() && !lsm_engine.active() && !hdd_engine.active();
+    return !fdd_engine.busy() && !lsm_engine.active() && !hdd_engine.active() && !sequencer.busy();
 }
 // Settings writes and SVC ON wait for this: the flash write holds the guard
 // and would stall motion.
 bool any_active() {
-    return fdd_engine.busy() || fdd_engine.pending || lsm_engine.active() || hdd_engine.active();
+    return fdd_engine.busy() || fdd_engine.pending || lsm_engine.active() || hdd_engine.active() ||
+           sequencer.busy();
 }
 // Records FDD phase changes, then ends the ATX lock and a playing mode's
 // ownership once every instrument is idle.
@@ -324,10 +387,62 @@ void instruments::fdd_select_lines(fdd::Line (&lines)[fdd::count]) {
 void instruments::stop_all() {
     motion::Guard guard;
     const int64_t now = esp_timer_get_time();
+    sequencer.stop(song_out(now), now);
     fdd_engine.stop_all(now);
     lsm_engine.stop_all();
     hdd_engine.stop_all(now);
     settle();
+}
+
+song::Problem instruments::song_load(const song::Note *notes, size_t count) {
+    motion::Guard guard;
+    return sequencer.load(notes, count);
+}
+Result instruments::song_play() {
+    motion::Guard guard;
+    Result result = Result::bus;
+    if (sequencer.state == song::State::empty)
+        result = Result::invalid;
+    else if (sequencer.busy())
+        result = Result::busy;
+    else if (may_start(Mode::player) && claim(Mode::player)) {
+        const int64_t now = esp_timer_get_time();
+        result = sequencer.play(song_out(now), now) ? Result::ok : Result::busy;
+    }
+    settle();
+    return result;
+}
+bool instruments::song_pause() {
+    motion::Guard guard;
+    const int64_t now = esp_timer_get_time();
+    return sequencer.pause(song_out(now), now);
+}
+bool instruments::song_resume() {
+    motion::Guard guard;
+    const int64_t now = esp_timer_get_time();
+    return sequencer.resume(song_out(now), now);
+}
+bool instruments::song_restart() {
+    motion::Guard guard;
+    const int64_t now = esp_timer_get_time();
+    return sequencer.restart(song_out(now), now);
+}
+void instruments::song_stop() {
+    motion::Guard guard;
+    const int64_t now = esp_timer_get_time();
+    sequencer.stop(song_out(now), now);
+    settle();
+}
+instruments::SongStatus instruments::song_status() {
+    motion::Guard guard;
+    SongStatus status;
+    status.state = sequencer.state;
+    status.position_ms = sequencer.position_ms(esp_timer_get_time());
+    status.length_ms = sequencer.length_ms;
+    status.started = sequencer.started;
+    status.refused = sequencer.refused;
+    status.count = sequencer.count;
+    return status;
 }
 
 fdd::State instruments::fdd_state(int device) {
@@ -400,6 +515,7 @@ fdd::Frame instruments::bus_up() {
 void instruments::bus_lost(int64_t now) {
     leave_service();
     bench_outputs.take_actuator_change();
+    sequencer.power_lost();
     fdd_engine.power_lost(now);
     lsm_engine.power_lost();
     hdd_engine.power_lost();
@@ -407,7 +523,7 @@ void instruments::bus_lost(int64_t now) {
 }
 int64_t instruments::next_deadline() {
     int64_t target = fdd_engine.next_step();
-    for (int64_t other : {lsm_engine.next_step(), hdd_engine.next_step()})
+    for (int64_t other : {lsm_engine.next_step(), hdd_engine.next_step(), sequencer.next_event()})
         if (other < target)
             target = other;
     return target;
@@ -415,6 +531,9 @@ int64_t instruments::next_deadline() {
 void instruments::tick_bench(int64_t now, int faults) {
     bench_outputs.tick(now, faults);
     bench_outputs.take_actuator_change();
+}
+void instruments::tick_song(int64_t now) {
+    sequencer.tick(song_out(now), now);
 }
 void instruments::tick_fdd(int64_t now, fdd::DriveMask track0) {
     fdd_engine.tick(now, track0);

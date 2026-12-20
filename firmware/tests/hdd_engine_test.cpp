@@ -129,6 +129,18 @@ void hits() {
     assert(engine.hit(2, 0, 60999) == Result::busy && engine.hit(2, 0, 61000) == Result::ok);
     engine.stop(2, 61500);
     assert(!engine.active() && !engine.frame());
+
+    // Music player strength: tenths of the drive's push, never under 1 ms.
+    hdd::Engine strong;
+    assert(strong.hit(1, 0, 0, 0) == Result::invalid && strong.hit(1, 0, 0, 11) == Result::invalid);
+    assert(strong.hit(1, 0, 0, 5) == Result::ok);
+    strong.tick(1000, 0);
+    assert(strong.drives[0].coil == Coil::push && strong.next_step() == 6000); // 5 of 10 ms
+    strong.tick(6000, 0);
+    assert(strong.drives[0].phase == Phase::stopped && strong.drives[0].rest_until == 11000);
+    assert(strong.hit(1, 0, 11000, 1) == Result::ok);
+    strong.tick(12000, 0);
+    assert(strong.next_step() == 13000); // 1 ms floor
 }
 
 void directions() {

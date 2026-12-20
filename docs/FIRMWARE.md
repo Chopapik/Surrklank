@@ -112,25 +112,26 @@ Stop and finish parking before maintenance.
 
 ## Firmware layers
 
-The firmware has three layers, so a new mode (the future Music player) reuses
+The firmware has three layers, so a new mode (the Music player) reuses
 the instruments instead of copying their checks:
 
 | Layer | Files | Owns |
 |---|---|---|
 | Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`) | FFF1 text to instrument calls and back to the reply text |
-| Instruments | `instruments.cpp` over `fdd_engine`, `lsm_engine`, `hdd_engine`, `service_bench` | the engines, the start gate, the instruments owner, the ATX lock, stored drive settings, FDD reports and history |
+| Instruments | `instruments.cpp` over `fdd_engine`, `lsm_engine`, `hdd_engine`, `song_sequencer`, `service_bench` | the engines, the song sequencer, the start gate, the instruments owner, the ATX lock, stored drive settings, FDD reports and history |
 | Platform | `motion_bus.cpp`, `atx_power`, `ble_connection`, `ota_update`, `drive_settings`, `led_boards` | 595/165 bus, motion task, bus power, ULT faults, LEDs, BLE, OTA |
 
 - Calls go down only: modes call `instruments::`, never an engine, because a
   second copy of the start gate in another mode would drift from the first.
-  The motion task calls the instrument hooks (`tick_fdd`, `tick_actuators`,
-  `after_pass`) each pass.
+  The motion task calls the instrument hooks (`tick_song`, `tick_fdd`,
+  `tick_actuators`, `after_pass`) each pass.
 - The start gate (`instruments.cpp`) needs a live bus, no bring-up test, a
   mode that may own the instruments, no ULT fault on an LSM slot, and the ATX
   lock. Stops pass no gate and work in any mode.
-- One owner at a time: `idle`, `laboratory`, `player` (reserved, unused) or
-  `service`. Laboratory owns while something plays and returns to `idle` when
-  every instrument is idle; Service owns from `SVC ON` to `SVC OFF`, bus power
+- One owner at a time: `idle`, `laboratory`, `player` or `service`.
+  Laboratory owns while something plays and returns to `idle` when every
+  instrument is idle; the player owns from its start until the song is over and
+  its drives are parked, rests included; Service owns from `SVC ON` to `SVC OFF`, bus power
   loss or BLE disconnect.
 - Every start (FDD BEGIN, LSM PLAY, HDD PLAY/HIT/BEAT) claims the ATX
   instruments lock and it ends only when every instrument is idle, so ATX OFF
@@ -549,6 +550,8 @@ landing and coil heating are still design assumptions.
   rubber slams the arm into its stop. Push time per drive (`HDD PUSH`, 1–2000 ms,
   10 ms after a restart, not stored) sets the loudness; it is time, not a
   measured distance, so drives differ and a long push may reach the far stop.
+  A music-player hit has a strength of 1–10 tenths of that push (MIDI
+  velocity), at least 1 ms; the rest after it is as long as that push.
 - **Beat** (`HDD BEAT`, 1–999 BPM, 1–999 bars of 16 steps): timed on the ESP32,
   because BLE delays would make the rhythm uneven. Steps lie on an absolute
   grid, so rounding does not drift, and late steps are skipped, not played as
@@ -576,6 +579,54 @@ landing and coil heating are still design assumptions.
   ULT read), but not for the other drive if it was already awake. The panel STOP button stops every HDD.
 - `HDD INFO` returns one list per field, because eight objects would not fit the
   512-byte reply; the backend reads it every 500 ms while a drive is active.
+
+## Music player sequencer
+
+`song_sequencer.cpp` (instruments layer, platform independent) plays a note
+list on the ESP32 clock: each record is start, length, instrument, device,
+voice (tone or HDD hit) and value (mHz, or hit strength 1–10). The backend
+arranges the MIDI file (docs/decisions/music-player.md); the FFF3 upload and the
+`PLR` commands that load and start a song are not written yet, so nothing calls
+`instruments::song_*` outside host tests.
+
+- A plan is refused as a whole before it plays: unsorted starts, a device out of
+  range, a hit on anything but HDD, a value outside the engines' limits (FDD and
+  LSM 1–300 Hz, HDD 1–500 Hz, strength 1–10), a tone of 0 or over 60000 ms, or
+  two notes at once on one device. A note may start exactly when the last ends.
+- Start: `song_play` passes the start gate as `player` and claims the ATX lock.
+  Every FDD of the song homes once as one batch (`Engine::prepare_song`, the
+  Laboratory preparation with its TRACK0 checks); when all are ready, `hold`
+  makes them song drives and the first notes go out in the same pass. A failed
+  homing parks the others and the song ends in `error`.
+- FDD notes: `Engine::note` plays a holding drive or retunes a playing one
+  without homing, because homing before each note would delay every note: leg,
+  position and direction stay, the next pulse comes within one new period but
+  never inside the DIR guard. A note has no duration in the engine; the
+  sequencer ends it with `rest`. A note that starts as the last one ends
+  retunes the drive instead of resting in between, so legato keeps SELECT.
+- FDD SELECT is asserted only while a note sounds (and during parking), so the
+  drive LED shows when it plays; after a rest a drive gets SELECT 2 ms before
+  its first STEP, a lead that is not measured. A drive that rests from a high
+  rate ramps up again like a Laboratory tone.
+- LSM and HDD tones start with the note's length and end by themselves (an HDD
+  tone fades its last 200 ms as in the Laboratory); hits use the strength. An
+  engine that refuses a note (for example an HDD hit inside its rest time) is
+  counted in `refused` and the song goes on; a note that has fully passed
+  because of late work is counted too, never played late.
+- Pause silences every note; FDD keep SELECT and their heads stay, the clock
+  stops, the instruments and ATX stay claimed. Resume restarts the notes that
+  were sounding for their remaining length, FDD without the select lead. PREV
+  (`song_restart`) goes back to the start without parking. STOP, the panel STOP
+  and the song end silence everything and park the song's FDD at TRACK0;
+  bus power loss ends the song in `error`.
+- The song's next start or end is part of the motion task's next deadline.
+  Per-note FFF2 reports, panel buttons and the OLED player area come later.
+
+Host tests: `test_song_sequencer.py` (validation, legato, rests, pause,
+resume, PREV, STOP, homing and FDD failures, refused and late notes),
+`test_fdd.py` (song mode of the FDD engine with a simulated head), and
+`test_instruments.py` (player ownership and the ATX lock through rests).
+Nothing of the player has run on hardware.
 
 ## Remote panel
 

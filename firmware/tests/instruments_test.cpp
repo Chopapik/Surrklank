@@ -610,6 +610,50 @@ int main() {
     run_until_idle();
     assert(!instruments_claimed && instruments::owner() == Mode::idle && !actuator_latched);
 
+    // Music player: a song owns the instruments as Mode::player and holds the ATX
+    // lock through its rests; the Laboratory waits; the song ends by itself.
+    song::Note song_notes[2];
+    song_notes[0].instrument = song::Instrument::lsm;
+    song_notes[0].device = 1;
+    song_notes[0].length_ms = 50;
+    song_notes[0].value = 100000;
+    song_notes[1] = song_notes[0];
+    song_notes[1].start_ms = 150; // 100 ms of silence in between
+    assert(instruments::song_play() == instruments::Result::invalid); // nothing loaded
+    assert(instruments::song_load(song_notes, 2) == song::Problem::none);
+    assert(instruments::song_play() == instruments::Result::ok);
+    assert(instruments_claimed && instruments::owner() == Mode::player);
+    laboratory::lsm_command("LSM PLAY 2 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM BUSY"));
+    assert(instruments::song_load(song_notes, 2) == song::Problem::busy);
+    one_iteration(tasks.at("motion"));
+    assert(lsm_engine.motors[0].phase == lsm::Phase::playing);
+    fake_now += 100000; // inside the rest: nothing sounds, the song still owns
+    one_iteration(tasks.at("motion"));
+    assert(!lsm_engine.active() && instruments_claimed && instruments::owner() == Mode::player);
+    assert(instruments::song_status().state == song::State::playing);
+    for (int pass = 0; pass < 50 && instruments::song_status().state == song::State::playing; ++pass) {
+        fake_now += 10000;
+        one_iteration(tasks.at("motion"));
+    }
+    one_iteration(tasks.at("motion"));
+    const auto status = instruments::song_status();
+    assert(status.state == song::State::done && status.started == 2 && status.refused == 0);
+    assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    // Panel STOP ends a song too.
+    assert(instruments::song_play() == instruments::Result::ok);
+    instruments::stop_all();
+    assert(instruments::song_status().state == song::State::done);
+    run_until_idle();
+    assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    // A motor LED stays lit for leds::hold_us after its coil; the cadence checks below
+    // need a quiet actuator bus.
+    for (int pass = 0; pass < 100 && actuator_latched; ++pass) {
+        fake_now += 50000;
+        one_iteration(tasks.at("motion"));
+    }
+    assert(!actuator_latched);
+
     // Every 1-300 Hz request and every equal-tempered note C1-D4 keeps equal
     // STEP intervals: no alternation between the two neighbouring 100 us values.
     std::vector<uint32_t> rates;

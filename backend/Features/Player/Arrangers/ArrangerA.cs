@@ -16,11 +16,12 @@ public sealed partial class ArrangerA : IArranger
     public ArrangerId Id { get; } = new("A", 1);
 
     // Nominal ranges set by the user for variant A, not measured (FDD in STEP pulses/s).
+    // LSM stops at 300 Hz, because the firmware LSM engine refuses higher rates (CPU load).
     public static readonly IReadOnlyDictionary<Instrument, (double Min, double Max)> RangesHz =
         new Dictionary<Instrument, (double, double)>
         {
             [Instrument.Fdd] = (50, 200),
-            [Instrument.Lsm] = (50, 500),
+            [Instrument.Lsm] = (50, 300),
             [Instrument.Hdd] = (100, 500),
         };
 

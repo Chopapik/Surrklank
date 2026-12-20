@@ -85,8 +85,8 @@ Result Engine::play(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int 
     }
     return Result::ok;
 }
-Result Engine::hit(Mask selected, int faults, int64_t now) {
-    if (!selected)
+Result Engine::hit(Mask selected, int faults, int64_t now, unsigned tenths) {
+    if (!selected || tenths < 1 || tenths > 10)
         return Result::invalid;
     if (faults < 0 || (faulted(faults) & selected))
         return Result::fault;
@@ -100,6 +100,8 @@ Result Engine::hit(Mask selected, int faults, int64_t now) {
         if (selected & (1u << i)) {
             if (drives[i].phase != Phase::beat)
                 drives[i].phase = Phase::hit;
+            const int64_t push = int64_t(push_ms[i]) * 100 * tenths;
+            drives[i].push_us = tenths == 10 ? 0 : push < 1000 ? 1000 : push;
             trigger(i, now);
         }
     return Result::ok;
@@ -200,8 +202,11 @@ void Engine::trigger(int index, int64_t now) {
         drive.due = now + wake_us;
     } else {
         drive.coil = Coil::push;
-        drive.due = now + int64_t(push_ms[index]) * 1000;
+        drive.due = now + push_time(index);
     }
+}
+int64_t Engine::push_time(int index) const {
+    return drives[index].push_us ? drives[index].push_us : int64_t(push_ms[index]) * 1000;
 }
 void Engine::tick_beat(int64_t now) {
     if (!beat.active || now < beat.due)
@@ -220,8 +225,10 @@ void Engine::tick_beat(int64_t now) {
     }
     const uint16_t bit = uint16_t(0x8000u >> (beat.step % steps_per_bar));
     for (int i = 0; i < count; ++i)
-        if (beat.pattern[i] & bit)
+        if (beat.pattern[i] & bit) {
+            drives[i].push_us = 0;
             trigger(i, now);
+        }
     ++beat.step;
     beat.due = step_time(beat, beat.step);
 }
@@ -263,9 +270,9 @@ void Engine::tick_hit(int index, int64_t now) {
     if (drive.pending) {
         drive.pending = false;
         drive.coil = Coil::push;
-        drive.due = now + int64_t(push_ms[index]) * 1000;
+        drive.due = now + push_time(index);
     } else if (drive.coil == Coil::push) {
-        drive.rest_until = now + int64_t(push_ms[index]) * 1000;
+        drive.rest_until = now + push_time(index);
         drive.due = never;
         // Letting go without braking: the rubber slams the arm into its stop.
         if (drive.phase == Phase::beat)
