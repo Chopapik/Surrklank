@@ -71,11 +71,13 @@ void info(char *reply, size_t size) {
     const auto status = instruments::song_status();
     snprintf(reply, size,
              "{\"player_version\":1,\"state\":\"%s\",\"position_ms\":%lu,\"length_ms\":%lu,\"count\":%lu,"
-             "\"started\":%lu,\"refused\":%lu,\"received\":%lu,\"expected\":%lu,\"uploading\":%s}",
+             "\"started\":%lu,\"refused\":%lu,\"received\":%lu,\"expected\":%lu,\"uploading\":%s,"
+             "\"fault\":\"%s\",\"fault_device\":%d,\"fault_error\":\"%s\"}",
              song::name(status.state), (unsigned long)status.position_ms, (unsigned long)status.length_ms,
              (unsigned long)status.count, (unsigned long)status.started, (unsigned long)status.refused,
              (unsigned long)receiver.received(), (unsigned long)receiver.expected(),
-             receiver.active() ? "true" : "false");
+             receiver.active() ? "true" : "false", song::name(status.fault), status.fault_drive.drive,
+             fdd::name(status.fault_drive.error));
 }
 } // namespace
 

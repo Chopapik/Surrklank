@@ -167,4 +167,6 @@ class Engine {
 };
 const char *name(Phase phase);
 const char *message(Error error);
+// snake_case code of an error, for JSON replies ("track0_missing").
+const char *name(Error error);
 } // namespace fdd

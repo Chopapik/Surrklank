@@ -43,7 +43,7 @@ The backend serializes native exchanges through a device reservation; see
 | `PLR END <crc32 hex>` | Finish the upload: `PLR LOADED <notes> <length ms>`, or `ERR PLR` + `IDLE`, `OFFSET` (a lost FFF3 write), `SIZE`, `CHECKSUM`, `FORMAT`, or a [sequencer](FIRMWARE.md#music-player-sequencer) refusal (`ORDER`, `DEVICE`, `VOICE`, `VALUE`, `LENGTH`, `OVERLAP`) |
 | `PLR PLAY` | Start the loaded or finished song, or resume a paused one; `PLR OK`, `ERR PLR EMPTY`, `ERR PLR STATE`, `ERR PLR BUS` (bus not live, another mode owns the instruments, ATX lock refused) |
 | `PLR PAUSE`, `PLR RESTART`, `PLR STOP` | Pause; back to the start without parking (panel PREV); end the song and park its FDD. `PLR OK`, or `ERR PLR STATE` for PAUSE and RESTART outside playing/paused; STOP always `PLR OK` |
-| `PLR INFO` | JSON `player_version` (1), `state` (empty, loaded, preparing, playing, paused, done, error), `position_ms`, `length_ms`, `count`, `started`, `refused`, and the upload's `received`/`expected` bytes and `uploading` |
+| `PLR INFO` | JSON `player_version` (1), `state` (empty, loaded, preparing, playing, paused, done, error), `position_ms`, `length_ms`, `count`, `started`, `refused`, the upload's `received`/`expected` bytes and `uploading`, and why the song last ended in error: `fault` (none, homing, hold, drive, power), `fault_device` (the FDD that failed, 0 = none) and `fault_error` (its engine error: track0_missing, track0_stuck, return_timeout, timing, aborted, power_lost, prepare_timeout, none) |
 | `PING <digits>` | Matching `PONG <digits>`; initiated manually |
 | `CONFIRM` | Confirm a trial image; `VALID` on success |
 | `REBOOT` | Restart after validated flash; `REBOOTING` on success |

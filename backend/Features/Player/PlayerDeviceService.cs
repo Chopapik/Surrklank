@@ -81,7 +81,9 @@ public sealed class PlayerDeviceService(IDeviceConnection connection, PlayerServ
                 if (state == "empty")
                     _uploaded = null;
                 snapshot = new PlayerDeviceDto(state, Int(info, "position_ms"), Int(info, "length_ms"), Int(info, "count"),
-                    Int(info, "started"), Int(info, "refused"), _uploaded);
+                    Int(info, "started"), Int(info, "refused"), _uploaded,
+                    Text(info, "fault"), info.TryGetProperty("fault_device", out var device) ? device.GetInt32() : null,
+                    Text(info, "fault_error"));
             }
             _session = session;
             _snapshot = snapshot;
@@ -91,6 +93,8 @@ public sealed class PlayerDeviceService(IDeviceConnection connection, PlayerServ
     }
 
     private static int Int(JsonElement info, string name) => info.GetProperty(name).GetInt32();
+    private static string? Text(JsonElement info, string name) =>
+        info.TryGetProperty(name, out var value) ? value.GetString() : null;
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {

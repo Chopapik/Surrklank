@@ -625,6 +625,11 @@ sequencer reads the notes in place.
   (`song_restart`) goes back to the start without parking. STOP, the panel STOP
   and the song end silence everything and park the song's FDD at TRACK0;
   bus power loss ends the song in `error`.
+- A song that ends in `error` keeps the reason for `PLR INFO` until the next
+  load or play: `homing` (a drive failed while homing, or the batch lease ran
+  out), `hold`, `drive` (a song drive failed while playing) or `power`, with the
+  first failed FDD and its engine error, read before parking because parking
+  replaces the drive's error. PLAY from `error` homes and starts again.
 - The song's next start or end is part of the motion task's next deadline.
   Per-note FFF2 reports, panel buttons and the OLED player area come later.
 

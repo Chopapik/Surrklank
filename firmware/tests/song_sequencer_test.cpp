@@ -23,7 +23,9 @@ struct Recorder final : song::Output {
     }
     song::Homing fdd_homing() override { return homing; }
     bool fdd_hold() override { log("fdd_hold"); return true; }
-    bool fdd_failed() override { return failed; }
+    song::DriveFault fdd_failed() override {
+        return failed ? song::DriveFault{1, fdd::Error::track0_missing} : song::DriveFault{};
+    }
     bool fdd_note(int d, uint32_t rate) override { log("fdd_note " + std::to_string(d) + " " + std::to_string(rate)); return true; }
     void fdd_rest(int d, bool keep) override { log("fdd_rest " + std::to_string(d) + (keep ? " keep" : "")); }
     void fdd_park(fdd::DriveMask drives) override { log("fdd_park " + std::to_string(drives)); }
@@ -190,17 +192,23 @@ void failures() {
     assert(seq.play(out, 0));
     assert(seq.load(notes, 3) == Problem::busy);
     out.homing = song::Homing::failed;
+    out.failed = true;
     seq.tick(out, 1000);
     assert(seq.state == State::error && out.has("fdd_park 1") && !out.has("fdd_note 1 100000"));
+    // The reason and the drive are kept for PLR INFO, read before parking.
+    assert(seq.fault == song::Fault::homing && seq.fault_drive.drive == 1 &&
+           seq.fault_drive.error == fdd::Error::track0_missing);
 
     // An FDD fault while playing stops the song.
     out = Recorder{};
     out.homing = song::Homing::ready;
     assert(seq.play(out, 0));
     seq.tick(out, 0);
+    assert(seq.fault == song::Fault::none); // play clears the last reason
     out.failed = true;
     seq.tick(out, 5000);
     assert(seq.state == State::error && out.has("fdd_rest 1") && out.has("fdd_park 1"));
+    assert(seq.fault == song::Fault::drive && seq.fault_drive.drive == 1);
 
     // A refused hit is counted and the song goes on.
     out = Recorder{};
@@ -218,7 +226,7 @@ void failures() {
     assert(seq.play(out, 0));
     seq.tick(out, 0);
     seq.power_lost();
-    assert(seq.state == State::error && !seq.busy());
+    assert(seq.state == State::error && !seq.busy() && seq.fault == song::Fault::power);
 
     // A song without FDD plays at once; a refused prepare does not start.
     song::Sequencer lsm_only;

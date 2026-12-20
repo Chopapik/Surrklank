@@ -448,7 +448,8 @@ describe('Surrklank interface', () => {
     fireEvent.change(screen.getByLabelText('Plik MIDI'), { target: { files: [new File([new Uint8Array([0x4d])], 'demo.mid')] } });
     await waitFor(() => expect(screen.getByText(/demo · 1:15/)).toBeTruthy());
     const uploaded = { name: 'demo', revision: 1, arranger: { variant: 'A', version: 1 }, notes: 40, dropped: 0, clipped: 0 };
-    const device = { state: 'loaded' as const, position_ms: 0, length_ms: 75000, count: 40, started: 0, refused: 0, uploaded };
+    const device = { state: 'loaded' as const, position_ms: 0, length_ms: 75000, count: 40, started: 0, refused: 0, uploaded,
+      fault: 'none', fault_device: 0, fault_error: 'none' };
     act(() => socket.receive(connected, idleFirmware, null, null, null, device));
     expect(screen.getByText(/stan: gotowy/)).toBeTruthy();
     expect(screen.getByText(/Tabela różni się od utworu na ESP32/)).toBeTruthy(); // revision 1 is not 2
@@ -464,6 +465,14 @@ describe('Surrklank interface', () => {
     expect(button('Wyślij do ESP32').disabled).toBe(true); // the playing song keeps its notes
     expect(button('Pauza').disabled).toBe(false);
     expect(button('Stop').disabled).toBe(false);
+    expect(screen.queryByText(/Utwór przerwany/)).toBeNull();
+
+    // A drive without TRACK0 stops the song while homing; the page says which and why.
+    act(() => socket.receive(connected, idleFirmware, null, null, null,
+      { ...device, state: 'error', fault: 'homing', fault_device: 5, fault_error: 'track0_missing' }));
+    expect(screen.getByText(/Utwór przerwany\. Bazowanie FDD 5 przed utworem nie powiodło się: nie wykryto czujnika TRACK0/)
+      .getAttribute('role')).toBe('alert');
+    expect(button('Graj').disabled).toBe(false); // the firmware starts again from error, without a new upload
   });
 
   it('does not lock controls during short background reservations', async () => {

@@ -84,6 +84,8 @@ Problem Sequencer::load(const Note *notes, size_t total) {
     fdd_mask = mask;
     next_ = 0;
     started = refused = 0;
+    fault = Fault::none;
+    fault_drive = DriveFault{};
     for (auto &a : active_)
         a = Active{};
     state = State::loaded;
@@ -106,6 +108,8 @@ bool Sequencer::play(Output &out, int64_t now) {
     if (!notes_)
         return false;
     started = refused = 0;
+    fault = Fault::none;
+    fault_drive = DriveFault{};
     if (fdd_mask) {
         if (!out.fdd_prepare(fdd_mask))
             return false;
@@ -196,27 +200,28 @@ void Sequencer::power_lost() {
         a = Active{};
     next_ = 0;
     state = State::error;
+    fault = Fault::power;
 }
 
 void Sequencer::tick(Output &out, int64_t now) {
     if (state == State::preparing) {
         const Homing homing = out.fdd_homing();
         if (homing == Homing::failed)
-            finish(out, State::error);
+            fail(out, Fault::homing);
         else if (homing == Homing::ready) {
             // Notes due at the start go out in this same pass.
             if (out.fdd_hold())
                 begin_playing(now);
             else
-                finish(out, State::error);
+                fail(out, Fault::hold);
         }
         if (state != State::playing)
             return;
     }
     if (state != State::playing)
         return;
-    if (fdd_mask && out.fdd_failed()) {
-        finish(out, State::error);
+    if (fdd_mask && out.fdd_failed().drive) {
+        fail(out, Fault::drive);
         return;
     }
     const uint32_t at = position_ms(now);
@@ -286,6 +291,13 @@ void Sequencer::silence_all(Output &out, bool keep_select) {
         silence(out, slot, keep_select);
 }
 
+// The drive is read before parking, because parking replaces the drive's error.
+void Sequencer::fail(Output &out, Fault why) {
+    fault = why;
+    fault_drive = out.fdd_failed();
+    finish(out, State::error);
+}
+
 void Sequencer::finish(Output &out, State end) {
     silence_all(out, false);
     if (fdd_mask)
@@ -339,6 +351,15 @@ const char *name(Problem problem) {
     case Problem::length: return "length";
     case Problem::busy: return "busy";
     default: return "overlap";
+    }
+}
+const char *name(Fault fault) {
+    switch (fault) {
+    case Fault::homing: return "homing";
+    case Fault::hold: return "hold";
+    case Fault::drive: return "drive";
+    case Fault::power: return "power";
+    default: return "none";
     }
 }
 } // namespace song

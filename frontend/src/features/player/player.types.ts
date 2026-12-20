@@ -40,6 +40,9 @@ export const playerDeviceSchema = z.object({
   count: z.number(),
   started: z.number(),
   refused: z.number(),
+  fault: z.string().nullable().optional().default(null),
+  fault_device: z.number().nullable().optional().default(null),
+  fault_error: z.string().nullable().optional().default(null),
   uploaded: z.object({
     name: z.string(),
     revision: z.number(),
@@ -61,6 +64,39 @@ export const playerStateLabels: Record<PlayerDevice['state'], string> = {
   done: 'skończony',
   error: 'błąd (zatrzymany)',
 };
+
+// FDD engine errors (fdd::name in the firmware).
+const fddErrorLabels: Record<string, string> = {
+  track0_missing: 'nie wykryto czujnika TRACK0; sprawdź napęd, jego zasilanie, linię SELECT i okablowanie',
+  track0_stuck: 'czujnik TRACK0 nie zwolnił się',
+  return_timeout: 'przekroczony limit kroków powrotu do TRACK0',
+  timing: 'spóźnione impulsy STEP (zegar nie nadążył)',
+  aborted: 'przerwane',
+  power_lost: 'zanik zasilania',
+  prepare_timeout: 'minął czas na przygotowanie (30 s)',
+};
+
+// Why the song stopped in error, from PLR INFO; null while there is nothing to report.
+export function describeFault(device: PlayerDevice): string | null {
+  if (device.state !== 'error') return null;
+  const drive = device.fault_device ? `FDD ${device.fault_device}` : 'napędu FDD';
+  const detail = device.fault_error && device.fault_error !== 'none'
+    ? `: ${fddErrorLabels[device.fault_error] ?? device.fault_error}` : '';
+  switch (device.fault) {
+    case 'homing':
+      return device.fault_device
+        ? `Bazowanie ${drive} przed utworem nie powiodło się${detail}.`
+        : 'Bazowanie napędów FDD przed utworem nie powiodło się (minął czas albo Laboratorium przerwało przygotowanie).';
+    case 'hold':
+      return 'Napędy FDD po bazowaniu nie przeszły w tryb utworu.';
+    case 'drive':
+      return `${drive} zgłosił błąd w trakcie grania${detail}.`;
+    case 'power':
+      return 'Zanik zasilania instrumentów (ATX OFF albo PWR_OK LOW).';
+    default:
+      return 'Utwór przerwany; to firmware nie podaje przyczyny (wgraj aktualne).';
+  }
+}
 
 export type PlayerTrack = z.infer<typeof playerTrackSchema>;
 export type PlayerSong = z.infer<typeof playerSongSchema>;

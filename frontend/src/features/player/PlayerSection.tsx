@@ -5,7 +5,8 @@ import { useConnectionStore } from '../connection/connection.store';
 import { loadSong, playerCommand, remapSong, type PlayerCommand } from './player.api';
 import { usePlayerStore } from './player.store';
 import {
-  arrangerLabel, formatTime, noteName, omissionLabels, parseDevices, playerStateLabels, ruleLabels, type PlayerSong,
+  arrangerLabel, describeFault, formatTime, noteName, omissionLabels, parseDevices, playerStateLabels, ruleLabels,
+  type PlayerSong,
 } from './player.types';
 
 // Music player (docs/decisions/music-player.md): the MIDI file is read and arranged in the
@@ -88,6 +89,10 @@ export function PlayerSection({ busy }: { busy: boolean }) {
           {state !== 'empty' && ` · ${formatTime(device.position_ms / 1000)} / ${formatTime(device.length_ms / 1000)}`}
           {state !== 'empty' && ` · zagrane nuty: ${device.started}, odrzucone: ${device.refused}`}</p>
       )}
+      {live && describeFault(device) && <p role="alert">Utwór przerwany. {describeFault(device)}</p>}
+      {live && device.refused > 0 && (
+        <p>Silniki odrzuciły {device.refused} nut (na przykład uderzenie HDD w czasie odpoczynku cewki); utwór grał dalej.</p>
+      )}
       {uploaded && (uploaded.dropped > 0 || uploaded.clipped > 0) && (
         <p>Przy zaokrągleniu do milisekund pominięto {uploaded.dropped} nut (zbyt krótkie albo nakładające się),
           skrócono do 60 s: {uploaded.clipped}.</p>
@@ -96,7 +101,8 @@ export function PlayerSection({ busy }: { busy: boolean }) {
       <button className={controlStyle} disabled={can(song !== null && !holding)} onClick={() => run('upload')}>
         Wyślij do ESP32
       </button>{' '}
-      <button className={controlStyle} disabled={can(state === 'loaded' || state === 'done' || state === 'paused')}
+      <button className={controlStyle}
+        disabled={can(state === 'loaded' || state === 'done' || state === 'error' || state === 'paused')}
         onClick={() => run('play')}>{state === 'paused' ? 'Wznów' : 'Graj'}</button>{' '}
       <button className={controlStyle} disabled={can(state === 'playing')} onClick={() => run('pause')}>Pauza</button>{' '}
       <button className={controlStyle} disabled={can(state === 'playing' || state === 'paused')}

@@ -143,11 +143,11 @@ class SongOutput final : public song::Output {
         return ready ? song::Homing::ready : song::Homing::homing;
     }
     bool fdd_hold() override { return fdd_engine.hold(batch, now); }
-    bool fdd_failed() override {
+    song::DriveFault fdd_failed() override {
         for (int i = 0; i < fdd::count; ++i)
             if ((mask & (1 << i)) && fdd_engine.drives[i].state.phase == fdd::Phase::error)
-                return true;
-        return false;
+                return {i + 1, fdd_engine.drives[i].state.error};
+        return {};
     }
     bool fdd_note(int drive, uint32_t rate_mhz) override { return fdd_engine.note(drive, rate_mhz, now); }
     void fdd_rest(int drive, bool keep_select) override { fdd_engine.rest(drive, keep_select, now); }
@@ -449,6 +449,8 @@ instruments::SongStatus instruments::song_status() {
     status.started = sequencer.started;
     status.refused = sequencer.refused;
     status.count = sequencer.count;
+    status.fault = sequencer.fault;
+    status.fault_drive = sequencer.fault_drive;
     return status;
 }
 

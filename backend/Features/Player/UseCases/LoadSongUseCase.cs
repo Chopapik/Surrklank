@@ -69,7 +69,7 @@ public static class LoadSongUseCase
         "ERR PLR FORMAT" => "The firmware does not understand this plan format",
         "ERR PLR IDLE" => "The ESP32 lost the upload (did it restart?); try again",
         "ERR PLR BUS" => "Playing needs ATX ON with PWR_OK, no service mode and no Laboratory tone",
-        "ERR PLR STATE" => "The song is not in a state for this command",
+        "ERR PLR STATE" => "The song is not in a state for this command, or an FDD is busy with Laboratory work",
         "ERR PLR EMPTY" => "No song on the ESP32; send it first",
         _ when reply.StartsWith("ERR PLR ") => "The ESP32 refused the plan: " + reply[8..].ToLowerInvariant(),
         _ => reply,

@@ -456,3 +456,15 @@ const char *fdd::message(Error e) {
         return "Preparation lease expired";
     }
 }
+const char *fdd::name(Error e) {
+    switch (e) {
+    case Error::none: return "none";
+    case Error::track0_missing: return "track0_missing";
+    case Error::track0_stuck: return "track0_stuck";
+    case Error::return_timeout: return "return_timeout";
+    case Error::timing: return "timing";
+    case Error::aborted: return "aborted";
+    case Error::power_lost: return "power_lost";
+    default: return "prepare_timeout";
+    }
+}

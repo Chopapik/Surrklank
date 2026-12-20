@@ -29,6 +29,17 @@ enum class State : uint8_t { empty, loaded, preparing, playing, paused, done, er
 
 enum class Homing : uint8_t { homing, ready, failed };
 
+// Why a song ended in error, so the UI can say what happened. prepare: the FDD
+// homing batch did not start or its lease ran out; homing: a drive failed while
+// homing; hold: the homed drives did not take song mode; drive: a song drive
+// failed while playing; power: bus power ended.
+enum class Fault : uint8_t { none, homing, hold, drive, power };
+// The first song drive in error (1-12, 0 = none) and its engine error.
+struct DriveFault {
+    int drive = 0;
+    fdd::Error error = fdd::Error::none;
+};
+
 // What the sequencer asks of the instruments. FDD drives are homed once per song,
 // then each note plays or retunes a drive and a rest silences it.
 class Output {
@@ -37,8 +48,8 @@ class Output {
     virtual bool fdd_prepare(fdd::DriveMask drives) = 0;
     virtual Homing fdd_homing() = 0;
     virtual bool fdd_hold() = 0;
-    // A song drive failed while playing (TRACK0, timing, power).
-    virtual bool fdd_failed() = 0;
+    // The first song drive that failed (TRACK0, timing, power), drive 0 if none.
+    virtual DriveFault fdd_failed() = 0;
     virtual bool fdd_note(int drive, uint32_t rate_mhz) = 0;
     virtual void fdd_rest(int drive, bool keep_select) = 0;
     virtual void fdd_park(fdd::DriveMask drives) = 0;
@@ -81,6 +92,9 @@ class Sequencer {
     // started: notes begun since play; refused: notes an engine did not accept
     // (for example an HDD hit inside its rest time).
     uint32_t started = 0, refused = 0;
+    // Set when the song ends in error; cleared by load and play.
+    Fault fault = Fault::none;
+    DriveFault fault_drive;
     size_t count = 0;
     uint32_t length_ms = 0;
     fdd::DriveMask fdd_mask = 0;
@@ -101,9 +115,11 @@ class Sequencer {
     void silence(Output &out, int slot, bool keep_select);
     void silence_all(Output &out, bool keep_select);
     void finish(Output &out, State end);
+    void fail(Output &out, Fault why);
 };
 
 int slot_of(const Note &note);
 const char *name(State state);
 const char *name(Problem problem);
+const char *name(Fault fault);
 } // namespace song

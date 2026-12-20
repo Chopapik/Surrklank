@@ -78,6 +78,9 @@ struct SongStatus {
     song::State state = song::State::empty;
     uint32_t position_ms = 0, length_ms = 0, started = 0, refused = 0;
     size_t count = 0;
+    // Why the song ended in error (song::Fault) and the FDD that failed, if any.
+    song::Fault fault = song::Fault::none;
+    song::DriveFault fault_drive;
 };
 SongStatus song_status();
 
