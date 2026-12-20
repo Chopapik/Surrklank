@@ -453,6 +453,30 @@ describe('Surrklank interface', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
       init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'HDD 5'] }] }))).toBe(true));
     await waitFor(() => expect(screen.getByText('ręcznie')).toBeTruthy());
+
+    // Export downloads the manual tracks in the format the backend saves.
+    let exported: Blob | null = null;
+    const createUrl = vi.fn((blob: Blob) => { exported = blob; return 'blob:mapping'; });
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Eksportuj JSON' }));
+    expect(click).toHaveBeenCalled();
+    expect(JSON.parse(await exported!.text())).toEqual({
+      song: 'demo', arranger: 'A v1', tracks: [{ track: 0, name: 'Bass', devices: ['LSM 2', 'HDD 5'] }],
+    });
+
+    // Import applies tracks that match this song by index and name and skips the rest.
+    const mapping = new File([JSON.stringify({ song: 'demo', tracks: [
+      { track: 0, name: 'Bass', devices: ['FDD 4'] }, { track: 7, name: 'Lead', devices: ['FDD 5'] }] })],
+    'demo.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('Importuj JSON'), { target: { files: [mapping] } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['FDD 4'] }] }))).toBe(true));
+    expect(screen.getByText(/Wczytano 1 ścieżek z demo.json; pominięto 1/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Importuj JSON'),
+      { target: { files: [new File(['not json'], 'bad.json')] } });
+    await waitFor(() => expect(screen.getByText(/bad.json nie jest plikiem przypisania/)).toBeTruthy());
+    click.mockRestore();
   });
 
   it('sends the song to the ESP32 and follows its player state', async () => {

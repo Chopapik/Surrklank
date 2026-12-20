@@ -64,6 +64,34 @@ export function manualEdits(song: PlayerSong): Record<number, string[]> {
     .map((track) => [track.index, track.devices]));
 }
 
+// The mapping file of one song: the same JSON the backend saves in data/player-mappings, so an
+// exported file can be imported here or copied into that folder.
+const mappingFileSchema = z.object({
+  song: z.string(),
+  arranger: z.string().optional(),
+  tracks: z.array(z.object({ track: z.number(), name: z.string(), devices: z.array(z.string()) })),
+});
+
+export function exportMapping(song: PlayerSong): string {
+  const edits = manualEdits(song);
+  return JSON.stringify({
+    song: song.name,
+    arranger: arrangerLabel(song.arranger),
+    tracks: song.tracks.filter((track) => track.index in edits)
+      .map((track) => ({ track: track.index, name: track.name, devices: track.devices })),
+  }, null, 2) + '\n';
+}
+
+// A saved track applies only while its index and name still match this song, because a
+// file made for another MIDI file must not move devices to the wrong track.
+export function importMapping(text: string, song: PlayerSong) {
+  const file = mappingFileSchema.parse(JSON.parse(text));
+  const overrides = file.tracks.filter((saved) =>
+    song.tracks.some((track) => track.index === saved.track && track.name === saved.name))
+    .map((saved) => ({ track: saved.track, devices: saved.devices }));
+  return { overrides, ignored: file.tracks.length - overrides.length, otherSong: file.song !== song.name };
+}
+
 export type PlayerDevice = z.infer<typeof playerDeviceSchema>;
 
 export const playerStateLabels: Record<PlayerDevice['state'], string> = {

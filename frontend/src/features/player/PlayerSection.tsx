@@ -6,7 +6,7 @@ import { loadSong, playerCommand, remapSong, type PlayerCommand } from './player
 import { usePlayerStore } from './player.store';
 import { DevicePicker } from './DevicePicker';
 import {
-  arrangerLabel, describeFault, formatTime, manualEdits, noteName, omissionLabels, playerStateLabels, ruleLabels,
+  arrangerLabel, describeFault, exportMapping, formatTime, importMapping, manualEdits, noteName, omissionLabels, playerStateLabels, ruleLabels,
   type PlayerSong,
 } from './player.types';
 
@@ -17,12 +17,14 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   const [song, setSong] = useState<PlayerSong | null>(null);
   // Devices per track the user changed; other tracks keep the arranger's choice.
   const [edits, setEdits] = useState<Record<number, string[]>>({});
+  const [imported, setImported] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const load = useMutation({
     mutationFn: loadSong,
     retry: false,
     // A mapping saved for this file comes back as manual tracks; keep them as edits so the
     // next change sends them again instead of dropping them.
-    onSuccess: (loaded) => { setSong(loaded); setEdits(manualEdits(loaded)); },
+    onSuccess: (loaded) => { setSong(loaded); setEdits(manualEdits(loaded)); setImported(null); setImportError(null); },
   });
   const remap = useMutation({
     mutationFn: remapSong,
@@ -45,6 +47,30 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   const stale = song !== null && uploaded !== null && uploaded.revision !== song.revision;
   const can = (allowed: boolean) => !live || busy || command.isPending || !allowed;
   const run = (name: PlayerCommand) => command.mutate(name);
+
+  const download = (current: PlayerSong) => {
+    const url = URL.createObjectURL(new Blob([exportMapping(current)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${current.name}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // The imported file replaces the whole manual mapping and is saved like "Zastosuj przypisanie".
+  const upload = async (file: File, current: PlayerSong) => {
+    setImported(null);
+    setImportError(null);
+    try {
+      const { overrides, ignored, otherSong } = importMapping(await file.text(), current);
+      remap.mutate(overrides);
+      setImported(`Wczytano ${overrides.length} ścieżek z ${file.name}`
+        + (ignored > 0 ? `; pominięto ${ignored}, które nie pasują do tego pliku MIDI` : '')
+        + (otherSong ? ' (plik był zapisany dla innego utworu)' : '') + '.');
+    } catch {
+      setImportError(`${file.name} nie jest plikiem przypisania (JSON z polami song i tracks).`);
+    }
+  };
 
   return (
     <section className={sectionStyle}>
@@ -88,10 +114,22 @@ export function PlayerSection({ busy }: { busy: boolean }) {
             Zastosuj przypisanie
           </button>
           <button className={controlStyle} disabled={remap.isPending}
-            onClick={() => { setEdits({}); remap.mutate([]); }}>Przywróć automatyczne</button>
+            onClick={() => { setEdits({}); remap.mutate([]); }}>Przywróć automatyczne</button>{' '}
+          <button className={controlStyle} disabled={Object.keys(manualEdits(song)).length === 0}
+            onClick={() => download(song)}>Eksportuj JSON</button>{' '}
+          <label>Importuj JSON <input className={controlStyle} aria-label="Importuj JSON" type="file"
+            accept=".json,application/json" disabled={remap.isPending}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void upload(file, song);
+            }} /></label>
+          {imported && <p>{imported}</p>}
+          {importError && <p role="alert">{importError}</p>}
           <p>{song.mapping_file
             ? `Przypisanie ręczne zapisane w ${song.mapping_file}; wraca przy każdym wczytaniu pliku o tej nazwie.`
             : 'Przypisanie automatyczne. „Zastosuj przypisanie” zapisuje ręczne zmiany do pliku JSON dla tego pliku MIDI.'}
+            {' '}„Eksportuj JSON” pobiera ręczne przypisanie, „Importuj JSON” wczytuje je z pliku i zapisuje.
             {song.mapping_ignored > 0 && ` Pominięto ${song.mapping_ignored} zapisanych ścieżek, które nie pasują już do pliku MIDI.`}</p>
           <p>Nuty źródłowe: {song.summary.source_notes} · bez zmian: {song.summary.as_written} ·
             przesunięte o oktawy: {song.summary.shifted} · skrócone: {song.summary.shortened}
