@@ -117,7 +117,7 @@ the instruments instead of copying their checks:
 
 | Layer | Files | Owns |
 |---|---|---|
-| Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`) | FFF1 text to instrument calls and back to the reply text |
+| Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`), `player_mode.cpp` (`PLR`, FFF3 upload) | FFF1 text to instrument calls and back to the reply text; the player also keeps the song plan in RAM |
 | Instruments | `instruments.cpp` over `fdd_engine`, `lsm_engine`, `hdd_engine`, `song_sequencer`, `service_bench` | the engines, the song sequencer, the start gate, the instruments owner, the ATX lock, stored drive settings, FDD reports and history |
 | Platform | `motion_bus.cpp`, `atx_power`, `ble_connection`, `ota_update`, `drive_settings`, `led_boards` | 595/165 bus, motion task, bus power, ULT faults, LEDs, BLE, OTA |
 
@@ -585,9 +585,12 @@ landing and coil heating are still design assumptions.
 `song_sequencer.cpp` (instruments layer, platform independent) plays a note
 list on the ESP32 clock: each record is start, length, instrument, device,
 voice (tone or HDD hit) and value (mHz, or hit strength 1–10). The backend
-arranges the MIDI file (docs/decisions/music-player.md); the FFF3 upload and the
-`PLR` commands that load and start a song are not written yet, so nothing calls
-`instruments::song_*` outside host tests.
+arranges the MIDI file (docs/decisions/music-player.md) and uploads the plan
+over [FFF3](BLE-PROTOCOL.md#fff3-song-plan-upload); `player_mode.cpp` (modes
+layer) decodes it with `song_plan.cpp` into a heap buffer and turns the `PLR`
+commands into `instruments::song_*` calls. `PLR BEGIN` first calls
+`song_unload`, which is refused while the song plays or pauses, because the
+sequencer reads the notes in place.
 
 - A plan is refused as a whole before it plays: unsorted starts, a device out of
   range, a hit on anything but HDD, a value outside the engines' limits (FDD and
@@ -625,10 +628,13 @@ arranges the MIDI file (docs/decisions/music-player.md); the FFF3 upload and the
 - The song's next start or end is part of the motion task's next deadline.
   Per-note FFF2 reports, panel buttons and the OLED player area come later.
 
-Host tests: `test_song_sequencer.py` (validation, legato, rests, pause,
+Host tests: `test_song_plan.py` (CRC-32, decoding in any chunk size, the
+exact bytes of the backend encoder test, lost-write, size, checksum and format
+refusals), `test_song_sequencer.py` (validation, legato, rests, pause,
 resume, PREV, STOP, homing and FDD failures, refused and late notes),
 `test_fdd.py` (song mode of the FDD engine with a simulated head), and
-`test_instruments.py` (player ownership and the ATX lock through rests).
+`test_instruments.py` (player ownership, the ATX lock through rests and
+`song_unload` refused while the song plays).
 Nothing of the player has run on hardware.
 
 ## Remote panel

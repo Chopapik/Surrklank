@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { controlStyle, sectionStyle } from '../../shared/ui/styles';
-import { loadSong, remapSong } from './player.api';
-import { arrangerLabel, formatTime, noteName, omissionLabels, parseDevices, ruleLabels, type PlayerSong } from './player.types';
+import { useConnectionStore } from '../connection/connection.store';
+import { loadSong, playerCommand, remapSong, type PlayerCommand } from './player.api';
+import { usePlayerStore } from './player.store';
+import {
+  arrangerLabel, formatTime, noteName, omissionLabels, parseDevices, playerStateLabels, ruleLabels, type PlayerSong,
+} from './player.types';
 
-// Music player (docs/decisions/music-player.md), step 1: the MIDI file is read and arranged in
-// the backend (arranger A v1) and shown here; upload to the ESP32 and playback come next.
-export function PlayerSection() {
+// Music player (docs/decisions/music-player.md): the MIDI file is read and arranged in the
+// backend (arranger A v1) and shown here; the plan is sent to the ESP32, which plays it on
+// its own clock. The state below comes from PLR INFO over the WebSocket.
+export function PlayerSection({ busy }: { busy: boolean }) {
   const [song, setSong] = useState<PlayerSong | null>(null);
   // Device text per track the user edited; other tracks keep the arranger's choice.
   const [edits, setEdits] = useState<Record<number, string>>({});
@@ -16,8 +21,20 @@ export function PlayerSection() {
     onSuccess: (loaded) => { setSong(loaded); setEdits({}); },
   });
   const remap = useMutation({ mutationFn: remapSong, retry: false, onSuccess: setSong });
-  const error = load.error ?? remap.error;
+  const connection = useConnectionStore((state) => state.connection);
+  const socketState = useConnectionStore((state) => state.socketState);
+  const device = usePlayerStore((state) => state.device);
+  const command = useMutation({ mutationFn: playerCommand, retry: false });
+  const error = load.error ?? remap.error ?? command.error;
   const omitted = song ? Object.entries(song.summary.omitted) : [];
+  const live = socketState === 'ready' && connection?.connected === true && device !== null;
+  const state = device?.state ?? 'empty';
+  // The song holds the instruments from PLAY until it is over and its drives are parked.
+  const holding = state === 'preparing' || state === 'playing' || state === 'paused';
+  const uploaded = device?.uploaded ?? null;
+  const stale = song !== null && uploaded !== null && uploaded.revision !== song.revision;
+  const can = (allowed: boolean) => !live || busy || command.isPending || !allowed;
+  const run = (name: PlayerCommand) => command.mutate(name);
 
   return (
     <section className={sectionStyle}>
@@ -25,7 +42,8 @@ export function PlayerSection() {
       <p>Plik MIDI jest czytany jak przez syntezator i przydzielany do urządzeń przez aranżera
         {song ? ` ${arrangerLabel(song.arranger)}` : ' A'}: perkusja na HDD 1–3 jako uderzenia, wokal na LSM 1 i HDD 4 razem,
         pozostałe ścieżki na FDD 1–12, potem LSM 2–4, najpierw te z największą liczbą nut.
-        Wysyłanie do ESP32 i granie jeszcze nie działa.</p>
+        Po wysłaniu ESP32 gra utwór na własnym zegarze; granie potrzebuje ATX ON i wolnych instrumentów.
+        Odtwarzanie nie było jeszcze sprawdzone na sprzęcie.</p>
       <label>Plik MIDI <input className={controlStyle} aria-label="Plik MIDI" type="file" accept=".mid,.midi,audio/midi"
         disabled={load.isPending}
         onChange={(event) => { const file = event.target.files?.[0]; if (file) load.mutate(file); }} /></label>
@@ -63,6 +81,29 @@ export function PlayerSection() {
               .map(([reason, count]) => `${omissionLabels[reason] ?? reason} ${count}`).join(', ')}`}</p>
         </>
       )}
+      <h3>Na ESP32</h3>
+      {!live ? <p>Połącz firmware z odtwarzaczem (PLR).</p> : (
+        <p>{uploaded ? `${uploaded.name} · ${arrangerLabel(uploaded.arranger)} · ${uploaded.notes} nut` : 'Utwór bez opisu'}
+          {' · '}stan: {playerStateLabels[state]}
+          {state !== 'empty' && ` · ${formatTime(device.position_ms / 1000)} / ${formatTime(device.length_ms / 1000)}`}
+          {state !== 'empty' && ` · zagrane nuty: ${device.started}, odrzucone: ${device.refused}`}</p>
+      )}
+      {uploaded && (uploaded.dropped > 0 || uploaded.clipped > 0) && (
+        <p>Przy zaokrągleniu do milisekund pominięto {uploaded.dropped} nut (zbyt krótkie albo nakładające się),
+          skrócono do 60 s: {uploaded.clipped}.</p>
+      )}
+      {stale && <p>Tabela różni się od utworu na ESP32; wyślij go ponownie.</p>}
+      <button className={controlStyle} disabled={can(song !== null && !holding)} onClick={() => run('upload')}>
+        Wyślij do ESP32
+      </button>{' '}
+      <button className={controlStyle} disabled={can(state === 'loaded' || state === 'done' || state === 'paused')}
+        onClick={() => run('play')}>{state === 'paused' ? 'Wznów' : 'Graj'}</button>{' '}
+      <button className={controlStyle} disabled={can(state === 'playing')} onClick={() => run('pause')}>Pauza</button>{' '}
+      <button className={controlStyle} disabled={can(state === 'playing' || state === 'paused')}
+        onClick={() => run('restart')}>Od początku</button>{' '}
+      <button className={controlStyle} disabled={!live || !holding || command.isPending} onClick={() => run('stop')}>
+        Stop
+      </button>
       {error && <p role="alert">{error.message}</p>}
     </section>
   );

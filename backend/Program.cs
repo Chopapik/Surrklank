@@ -37,6 +37,7 @@ builder.Services.AddSingleton<LsmService>();
 builder.Services.AddSingleton<HddService>();
 builder.Services.AddSingleton<IArranger, ArrangerA>();
 builder.Services.AddSingleton<PlayerService>();
+builder.Services.AddSingleton<PlayerDeviceService>();
 builder.Services.AddSingleton<FirmwareJobState>();
 builder.Services.AddSingleton<IFirmwareToolchain, PlatformIoToolchain>();
 builder.Services.AddSingleton<FirmwareUpdateUseCase>();
@@ -47,6 +48,7 @@ builder.Services.AddHostedService(provider => provider.GetRequiredService<Firmwa
 builder.Services.AddHostedService(provider => provider.GetRequiredService<ServiceBenchService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<LsmService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<HddService>());
+builder.Services.AddHostedService(provider => provider.GetRequiredService<PlayerDeviceService>());
 var app = builder.Build();
 app.UseWebSockets();
 app.UseDefaultFiles();

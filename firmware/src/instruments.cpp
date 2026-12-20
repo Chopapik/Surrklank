@@ -398,6 +398,13 @@ song::Problem instruments::song_load(const song::Note *notes, size_t count) {
     motion::Guard guard;
     return sequencer.load(notes, count);
 }
+bool instruments::song_unload() {
+    motion::Guard guard;
+    if (sequencer.busy())
+        return false;
+    sequencer.unload();
+    return true;
+}
 Result instruments::song_play() {
     motion::Guard guard;
     Result result = Result::bus;

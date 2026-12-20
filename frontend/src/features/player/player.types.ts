@@ -17,6 +17,8 @@ export const playerTrackSchema = z.object({
 
 export const playerSongSchema = z.object({
   name: z.string(),
+  // Raised by every new song or mapping; compared with player.uploaded.revision.
+  revision: z.number(),
   length_s: z.number(),
   arranger: z.object({ variant: z.string(), version: z.number() }),
   tracks: z.array(playerTrackSchema),
@@ -29,6 +31,36 @@ export const playerSongSchema = z.object({
   }),
   ranges_hz: z.record(z.string(), z.string()),
 });
+
+// `player` in the WebSocket state: the song on the ESP32 (PLR INFO), null without player firmware.
+export const playerDeviceSchema = z.object({
+  state: z.enum(['empty', 'loaded', 'preparing', 'playing', 'paused', 'done', 'error']),
+  position_ms: z.number(),
+  length_ms: z.number(),
+  count: z.number(),
+  started: z.number(),
+  refused: z.number(),
+  uploaded: z.object({
+    name: z.string(),
+    revision: z.number(),
+    arranger: z.object({ variant: z.string(), version: z.number() }),
+    notes: z.number(),
+    dropped: z.number(),
+    clipped: z.number(),
+  }).nullable(),
+});
+
+export type PlayerDevice = z.infer<typeof playerDeviceSchema>;
+
+export const playerStateLabels: Record<PlayerDevice['state'], string> = {
+  empty: 'brak utworu',
+  loaded: 'gotowy',
+  preparing: 'bazowanie FDD',
+  playing: 'gra',
+  paused: 'pauza',
+  done: 'skończony',
+  error: 'błąd (zatrzymany)',
+};
 
 export type PlayerTrack = z.infer<typeof playerTrackSchema>;
 export type PlayerSong = z.infer<typeof playerSongSchema>;

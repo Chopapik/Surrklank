@@ -3,6 +3,7 @@
 #include "ota_update.h"
 #include "instruments.h"
 #include "laboratory_mode.h"
+#include "player_mode.h"
 #include "motion_bus.h"
 #include "service_mode.h"
 #include "panel.h"
@@ -79,6 +80,8 @@ esp_err_t command(const uint8_t* input,uint16_t size,uint8_t** data,uint16_t* le
         laboratory::lsm_command(line,lastReply,sizeof(lastReply));
     }else if(!strncmp(line,"HDD ",4)){
         laboratory::hdd_command(line,lastReply,sizeof(lastReply));
+    }else if(!strncmp(line,"PLR ",4)){
+        player::command(line,lastReply,sizeof(lastReply));
     }else if(!strncmp(line,"SVC ",4)){
         service_mode::command(line,lastReply,sizeof(lastReply));
     }else if(!strcmp(line,"BUS TEST ON") || !strcmp(line,"BUS TEST OFF")){
@@ -129,6 +132,12 @@ void describe(char* text, size_t capacity){
              motion::bus_test_active()?"true":"false",service_mode::active()?"true":"false",fault_text,select_text,
              panel::present()?"true":"false",panel::bus(),fdd::count);
 }
+// FFF3: song plan chunks, written without response (docs/BLE-PROTOCOL.md#fff3-song-plan-upload).
+esp_err_t song_chunk(const uint8_t* input,uint16_t size,uint8_t** data,uint16_t* length,void*,uint8_t* status){
+    *status=0;*data=nullptr;*length=0;
+    if(input)player::upload(input,size);
+    return ESP_OK;
+}
 esp_err_t info(const uint8_t*,uint16_t,uint8_t** data,uint16_t* length,void*,uint8_t* status){
     char text[512];describe(text,sizeof(text));
     return output(text,data,length,status);
@@ -152,13 +161,15 @@ esp_err_t ble::init(){
     esp_ble_conn_config_t config={};strcpy((char*)config.device_name,"EM-MIDI-IDF");
     config.include_service_uuid=1;config.adv_uuid_type=BLE_CONN_UUID_TYPE_16;config.adv_uuid16=0x8018;
     esp_err_t error=esp_ble_conn_init(&config);if(error!=ESP_OK)return error;
-    static esp_ble_conn_character_t chars[2]={};
+    static esp_ble_conn_character_t chars[3]={};
     chars[0].name="command";chars[0].type=BLE_CONN_UUID_TYPE_16;chars[0].uuid.uuid16=0xfff1;
     chars[0].flag=BLE_CONN_GATT_CHR_READ|BLE_CONN_GATT_CHR_WRITE;chars[0].uuid_fn=command;
     chars[1].name="information";chars[1].type=BLE_CONN_UUID_TYPE_16;chars[1].uuid.uuid16=0xfff2;
     chars[1].flag=BLE_CONN_GATT_CHR_READ|BLE_CONN_GATT_CHR_NOTIFY;chars[1].uuid_fn=info;
+    chars[2].name="song";chars[2].type=BLE_CONN_UUID_TYPE_16;chars[2].uuid.uuid16=0xfff3;
+    chars[2].flag=BLE_CONN_GATT_CHR_WRITE_NO_RSP;chars[2].uuid_fn=song_chunk;
     static esp_ble_conn_svc_t service={};service.type=BLE_CONN_UUID_TYPE_16;service.uuid.uuid16=0xfff0;
-    service.nu_lookup_count=2;service.nu_lookup=chars;
+    service.nu_lookup_count=3;service.nu_lookup=chars;
     error=esp_ble_conn_add_svc(&service);if(error!=ESP_OK)return error;
     atx::set_listener(notify_atx);
     atx::set_rails_listener(notify_rails);

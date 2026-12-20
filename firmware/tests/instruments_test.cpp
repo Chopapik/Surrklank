@@ -626,6 +626,7 @@ int main() {
     laboratory::lsm_command("LSM PLAY 2 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM BUSY"));
     assert(instruments::song_load(song_notes, 2) == song::Problem::busy);
+    assert(!instruments::song_unload()); // the playing song keeps its notes
     one_iteration(tasks.at("motion"));
     assert(lsm_engine.motors[0].phase == lsm::Phase::playing);
     fake_now += 100000; // inside the rest: nothing sounds, the song still owns
@@ -646,6 +647,9 @@ int main() {
     assert(instruments::song_status().state == song::State::done);
     run_until_idle();
     assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    // A finished song gives its notes up, so a new upload may reuse their memory.
+    assert(instruments::song_unload() && instruments::song_status().state == song::State::empty);
+    assert(instruments::song_play() == instruments::Result::invalid);
     // A motor LED stays lit for leds::hold_us after its coil; the cadence checks below
     // need a quiet actuator bus.
     for (int pass = 0; pass < 100 && actuator_latched; ++pass) {

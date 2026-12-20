@@ -6,14 +6,25 @@ using Surrklank.Features.Player.Plan;
 namespace Surrklank.Features.Player;
 
 // Music player (docs/decisions/music-player.md): holds one song, arranges it and shows the
-// mapping. Upload to the ESP32 and playback come in later steps; nothing here talks to
-// the device yet.
+// mapping. PlayerDeviceService sends the plan to the ESP32 and plays it there.
 public sealed class PlayerService(IArranger arranger)
 {
     private readonly object _sync = new();
     private Song? _song;
     private IReadOnlyList<TrackOverride> _overrides = [];
     private PerformancePlan? _plan;
+    // Raised by every new song or mapping, so the UI can tell whether the ESP32 has this plan.
+    private int _revision;
+
+    public sealed record CurrentPlan(string Name, int Revision, PerformancePlan Plan);
+
+    public CurrentPlan PlanForUpload()
+    {
+        lock (_sync)
+            return _song is null || _plan is null
+                ? throw new InvalidOperationException("Load a MIDI file first")
+                : new CurrentPlan(_song.Name, _revision, _plan);
+    }
 
     public PlayerSongDto? Current()
     {
@@ -29,6 +40,7 @@ public sealed class PlayerService(IArranger arranger)
         lock (_sync)
         {
             (_song, _overrides, _plan) = (song, [], plan);
+            _revision++;
             return Describe(song, plan);
         }
     }
@@ -40,6 +52,7 @@ public sealed class PlayerService(IArranger arranger)
             Song song = _song ?? throw new InvalidOperationException("Load a MIDI file first");
             PerformancePlan plan = arranger.Arrange(song, overrides);
             (_overrides, _plan) = (overrides, plan);
+            _revision++;
             return Describe(song, plan);
         }
     }
@@ -69,7 +82,7 @@ public sealed class PlayerService(IArranger arranger)
 
         var ranges = arranger.RangesHz.ToDictionary(range => range.Key.ToString().ToUpperInvariant(),
             range => $"{range.Value.Min:0}-{range.Value.Max:0}");
-        return new PlayerSongDto(song.Name, song.LengthS,
+        return new PlayerSongDto(song.Name, _revision, song.LengthS,
             new PlayerArrangerDto(plan.Arranger.Variant, plan.Arranger.Version), tracks, summary, ranges);
     }
 

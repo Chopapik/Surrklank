@@ -16,5 +16,5 @@ public sealed record PlayerSummaryDto(int SourceNotes, int AsWritten, int Shifte
 
 public sealed record PlayerArrangerDto(string Variant, int Version);
 
-public sealed record PlayerSongDto(string Name, double LengthS, PlayerArrangerDto Arranger, IReadOnlyList<PlayerTrackDto> Tracks,
+public sealed record PlayerSongDto(string Name, int Revision, double LengthS, PlayerArrangerDto Arranger, IReadOnlyList<PlayerTrackDto> Tracks,
     PlayerSummaryDto Summary, IReadOnlyDictionary<string, string> RangesHz);

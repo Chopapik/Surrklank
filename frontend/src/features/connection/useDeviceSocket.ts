@@ -1,6 +1,7 @@
 import { useLaboratoryStore } from '../laboratory/laboratory.store';
 import { useServiceStore } from '../service/service.store';
 import { useHddStore } from '../hdd/hdd.store';
+import { usePlayerStore } from '../player/player.store';
 import { useLsmStore } from '../lsm/lsm.store';
 import { useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -67,6 +68,7 @@ export function useDeviceSocket() {
         useServiceStore.getState().receive(message.service);
         useLsmStore.getState().receive(message.lsm);
         useHddStore.getState().receive(message.hdd);
+        usePlayerStore.getState().receive(message.player);
         receiveConnection(message.connection);
       };
 

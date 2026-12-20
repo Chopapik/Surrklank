@@ -2,7 +2,7 @@
 
 Timing: mixed (firmware, BLE protocol and the song format upfront; backend and
 UI details logged while building)
-Status: agreed, step 1 in progress
+Status: agreed, steps 1-3 built, not on hardware
 
 ## Goal and scope
 
@@ -263,6 +263,17 @@ Backend `backend/Features/Player/`:
   `ReserveAsync`), step 3.
 - Tests: `tests/Surrklank.Tests/` (xUnit, outside `backend/` because the web
   project would otherwise compile the test files).
+
+Step 3 built 2026-12-20: firmware `song_plan.cpp` (FFF3 decoder, CRC-32,
+records decoded while they arrive) and `player_mode.cpp` (`PLR` commands),
+characteristic `0xFFF3` in `ble_connection.cpp`, `instruments::song_unload`;
+backend `Plan/PlanEncoder.cs`, `UseCases/LoadSongUseCase.cs`,
+`PlayerDeviceService` (upload, PLR commands, `PLR INFO` polling, `player` in
+the WebSocket state). The UI controls (send, play/resume, pause, restart, stop,
+position) moved here from step 4 at the user's request, so the player can be
+tried as soon as the hardware test is authorized; the upload checks that the
+ESP32 received every byte after each 4 KB. Step 4 keeps the panel buttons and
+the per-note FFF2 reports. Not on hardware.
 
 Step 2 built 2026-12-20: `firmware/src/song_sequencer.cpp` (+ header),
 FDD engine song mode (`prepare_song`, `hold`, `note`, `rest`, phase

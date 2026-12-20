@@ -16,6 +16,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
     public const string Service = "0000fff0-0000-1000-8000-00805f9b34fb";
     public const string Command = "0000fff1-0000-1000-8000-00805f9b34fb";
     public const string Info = "0000fff2-0000-1000-8000-00805f9b34fb";
+    public const string Song = "0000fff3-0000-1000-8000-00805f9b34fb";
     private readonly object _sync = new();
     private Peripheral? _peripheral;
     private string _state = "unknown";
@@ -163,6 +164,9 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         public Task WaitForFlashReadyAsync(CancellationToken token) => Owner.WaitForFlashReadyAsync(token);
         public Task TransferAsync(BleOtaService ota, byte[] image, Action<double, object> progress, CancellationToken token) =>
             ota.TransferAsync(Owner.Current, image, progress, token);
+        public int SongChunkCapacity => Owner.SongChunkCapacity;
+        public Task WriteSongChunkAsync(byte[] chunk, CancellationToken token) =>
+            Owner.Current.WriteCommandAsync(Service, Song, chunk, token);
         public void Dispose()
         {
             var service = Interlocked.Exchange(ref _owner, null);
@@ -358,6 +362,18 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         var client = Current;
         await client.WriteRequestAsync(Service, Command, Encoding.ASCII.GetBytes(text), cancellation);
         return Encoding.ASCII.GetString(await client.ReadAsync(Service, Command, cancellation));
+    }
+
+    // SimpleBLE 1.2.0 on macOS reports CoreBluetooth's write-without-response payload as Mtu
+    // (see BleOtaService); other platforms use the 20-byte minimum, as the OTA transfer does.
+    private int SongChunkCapacity
+    {
+        get
+        {
+            int reported = Current.Mtu;
+            int capacity = OperatingSystem.IsMacOS() ? Math.Min(495, reported) : 20;
+            return capacity >= 20 ? capacity : throw new InvalidOperationException("Invalid ATT payload capacity");
+        }
     }
 
     private async Task PingAsync(CancellationToken cancellation = default)

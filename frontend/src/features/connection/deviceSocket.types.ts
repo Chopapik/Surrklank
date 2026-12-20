@@ -5,6 +5,7 @@ import { connectionSnapshotSchema } from './connection.types';
 import { serviceSnapshotSchema } from '../service/service.types';
 import { hddSnapshotSchema } from '../hdd/hdd.types';
 import { lsmSnapshotSchema } from '../lsm/lsm.types';
+import { playerDeviceSchema } from '../player/player.types';
 
 export const deviceStateMessageSchema = z.object({
   type: z.literal('state'),
@@ -13,6 +14,7 @@ export const deviceStateMessageSchema = z.object({
   service: serviceSnapshotSchema.nullable().optional().default(null),
   lsm: lsmSnapshotSchema.nullable().optional().default(null),
   hdd: hddSnapshotSchema.nullable().optional().default(null),
+  player: playerDeviceSchema.nullable().optional().default(null),
 });
 export type DeviceStateMessage = z.infer<typeof deviceStateMessageSchema>;
 

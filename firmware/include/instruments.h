@@ -66,6 +66,8 @@ void stop_all();
 // the caller until the next load. song_play passes the start gate as Mode::player
 // and holds the instruments and the ATX lock until the song is over and parked.
 song::Problem song_load(const song::Note *notes, size_t count);
+// Forgets the notes so their memory can be reused; false while the song plays or pauses.
+bool song_unload();
 Result song_play();
 bool song_pause();
 bool song_resume();

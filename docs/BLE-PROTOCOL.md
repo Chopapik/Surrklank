@@ -39,6 +39,11 @@ The backend serializes native exchanges through a device reservation; see
 | `HDD STOP <1-8>`, `HDD STOPALL` | Land a tone softly, end a hit or beat drive at once |
 | `HDD INFO` | JSON lists for HDD 1–8: `state` (idle, playing, landing, beat, hit, stopped, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `push_ms`; `reversed` (bit mask, bit 0 = HDD 1) and `beat` with `active`, `bpm`, `bars`, `step` (steps started) |
 | `FDD SELECT <1-12> <DS0\|DS1\|DS2>` | Store and apply one drive's select line; echoes the command, `ERR FDD BUSY` while a drive is active or a batch is pending, `ERR FDD STORAGE` when NVS fails, `ERR FDD INVALID` |
+| `PLR BEGIN <notes>` | Start a [song upload](#fff3-song-plan-upload) of 1–8192 notes: forgets the old song and reserves RAM; `PLR OK`, `ERR PLR BUSY` while a song plays or pauses, `ERR PLR MEMORY`, `ERR PLR INVALID` |
+| `PLR END <crc32 hex>` | Finish the upload: `PLR LOADED <notes> <length ms>`, or `ERR PLR` + `IDLE`, `OFFSET` (a lost FFF3 write), `SIZE`, `CHECKSUM`, `FORMAT`, or a [sequencer](FIRMWARE.md#music-player-sequencer) refusal (`ORDER`, `DEVICE`, `VOICE`, `VALUE`, `LENGTH`, `OVERLAP`) |
+| `PLR PLAY` | Start the loaded or finished song, or resume a paused one; `PLR OK`, `ERR PLR EMPTY`, `ERR PLR STATE`, `ERR PLR BUS` (bus not live, another mode owns the instruments, ATX lock refused) |
+| `PLR PAUSE`, `PLR RESTART`, `PLR STOP` | Pause; back to the start without parking (panel PREV); end the song and park its FDD. `PLR OK`, or `ERR PLR STATE` for PAUSE and RESTART outside playing/paused; STOP always `PLR OK` |
+| `PLR INFO` | JSON `player_version` (1), `state` (empty, loaded, preparing, playing, paused, done, error), `position_ms`, `length_ms`, `count`, `started`, `refused`, and the upload's `received`/`expected` bytes and `uploading` |
 | `PING <digits>` | Matching `PONG <digits>`; initiated manually |
 | `CONFIRM` | Confirm a trial image; `VALID` on success |
 | `REBOOT` | Restart after validated flash; `REBOOTING` on success |
@@ -90,6 +95,27 @@ Batch IDs are nonzero 32-bit integers. A pending batch has a 30-second lease;
 expiry faults its members without starting them. BEGIN rejects overlap with
 active devices or another pending batch. ABORT only affects the matching
 pending batch, never an older committed batch. See [motion semantics](FIRMWARE.md#fdd-laboratory).
+
+## FFF3: song plan upload
+
+Service `0xFFF0`, characteristic `0xFFF3` (Write Without Response), for the
+music player only. One upload is `PLR BEGIN <notes>` on FFF1, then the plan
+bytes as FFF3 writes, then `PLR END <crc32>` on FFF1. Each write is a 4-byte
+little-endian byte offset followed by up to MTU − 7 plan bytes; writes must
+arrive in order, and the first write that does not continue where the last one
+ended makes `PLR END` reply `ERR PLR OFFSET`, because a write without response
+has no reply of its own. The backend reads `PLR INFO` (`received`) after every
+4 KB, so a lost write shows at once.
+
+The plan (`firmware/include/song_plan.h`, `Plan/PlanEncoder.cs`) is an 8-byte
+header, format `u16` = 1, record size `u16` = 12, note count `u32`, then one
+12-byte record per note sorted by start: `start_ms u32`, `value u32` (mHz for
+a tone, strength 1–10 for a hit), `length_ms u16` (0 for a hit), `kind u8`
+(bits 0–1 instrument 0 FDD, 1 LSM, 2 HDD; bit 4 hit), `device u8`. The CRC is
+the standard CRC-32 (zlib) over every byte. The ESP32 decodes records while
+they arrive, so it keeps no raw copy (16 bytes of RAM a note); the song is
+lost at power-off. A format other than 1 is refused with `ERR PLR FORMAT`.
+FFF3 throughput on macOS/SimpleBLE is not measured.
 
 ## FFF2: readable snapshot and notifications
 

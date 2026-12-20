@@ -16,4 +16,8 @@ public interface IDeviceOperation : IDisposable
     Task RefreshLaboratoryAsync(CancellationToken token);
     Task WaitForFlashReadyAsync(CancellationToken token);
     Task TransferAsync(BleOtaService ota, byte[] image, Action<double, object> progress, CancellationToken token);
+    // FFF3 song plan upload (docs/BLE-PROTOCOL.md#fff3-song-plan-upload): the largest write
+    // and one write without response.
+    int SongChunkCapacity { get; }
+    Task WriteSongChunkAsync(byte[] chunk, CancellationToken token);
 }

@@ -96,7 +96,7 @@ export function App() {
       <LsmSection busy={firmware.busy || uploadPending} />
       <HddSection busy={firmware.busy || uploadPending} />
 
-      <PlayerSection />
+      <PlayerSection busy={firmware.busy || uploadPending} />
 
       <section className={sectionStyle}>
         <h2 className="text-[20px]">Linie SELECT napędów</h2>

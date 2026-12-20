@@ -17,3 +17,17 @@ export async function remapSong(overrides: { track: number; devices: string[] }[
   });
   return playerSongSchema.parse(await readResponse(response, 'Nie udało się zmienić przypisania'));
 }
+
+// The ESP32 side; PLR INFO snapshots over the WebSocket own the displayed state.
+export type PlayerCommand = 'upload' | 'play' | 'pause' | 'restart' | 'stop';
+const commandErrors: Record<PlayerCommand, string> = {
+  upload: 'Nie udało się wysłać utworu do ESP32',
+  play: 'Nie udało się uruchomić utworu',
+  pause: 'Nie udało się zatrzymać utworu',
+  restart: 'Nie udało się wrócić na początek',
+  stop: 'Nie udało się zakończyć utworu',
+};
+export async function playerCommand(command: PlayerCommand): Promise<void> {
+  const response = await fetch(`/api/player/${command}`, { method: 'POST' });
+  await readResponse(response, commandErrors[command]);
+}

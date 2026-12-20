@@ -6,6 +6,8 @@ import { App } from './App';
 import { useConnectionStore } from './features/connection/connection.store';
 import type { ConnectionSnapshot } from './features/connection/connection.types';
 import type { FirmwareSnapshot } from './features/firmware/firmware.types';
+import type { PlayerDevice } from './features/player/player.types';
+import { usePlayerStore } from './features/player/player.store';
 import { useLaboratoryStore } from './features/laboratory/laboratory.store';
 import type { LaboratoryMessage } from './features/laboratory/laboratory.types';
 import type { ServiceSnapshot } from './features/service/service.types';
@@ -26,9 +28,9 @@ class FakeWebSocket {
   }
 
   receive(connection: ConnectionSnapshot, firmware: FirmwareSnapshot = idleFirmware, service: ServiceSnapshot | null = null,
-    lsm: LsmSnapshot | null = null, hdd: HddSnapshot | null = null) {
+    lsm: LsmSnapshot | null = null, hdd: HddSnapshot | null = null, player: PlayerDevice | null = null) {
     this.onmessage?.(new MessageEvent('message', {
-      data: JSON.stringify({ type: 'state', connection, firmware, service, lsm, hdd }),
+      data: JSON.stringify({ type: 'state', connection, firmware, service, lsm, hdd, player }),
     }));
   }
 
@@ -81,6 +83,7 @@ describe('Surrklank interface', () => {
     localStorage.clear();
     useConnectionStore.setState({ connection: null, socketState: 'waiting', statusReady: false, lastKnownState: null });
     useServiceStore.setState({ snapshot: null });
+    usePlayerStore.setState({ device: null });
     useLaboratoryStore.setState({ snapshot: { type: 'laboratory', available: false, supported: false, devices: [] } });
     vi.stubGlobal('WebSocket', FakeWebSocket);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([]), { status: 200 })));
@@ -387,7 +390,7 @@ describe('Surrklank interface', () => {
 
   it('shows the arranged MIDI tracks and sends a manual mapping', async () => {
     const song = {
-      name: 'demo', length_s: 75, arranger: { variant: 'A', version: 1 },
+      name: 'demo', revision: 1, length_s: 75, arranger: { variant: 'A', version: 1 },
       tracks: [
         { index: 0, name: 'Bass', channel: 1, program: 33, drums: false, note_count: 40, lowest_key: 28,
           highest_key: 52, devices: ['FDD 1'], voice: 'tone', rule: 'busiest' },
@@ -424,6 +427,43 @@ describe('Surrklank interface', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
       init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'HDD 5'] }] }))).toBe(true));
     await waitFor(() => expect(screen.getByText('ręcznie')).toBeTruthy());
+  });
+
+  it('sends the song to the ESP32 and follows its player state', async () => {
+    const song = {
+      name: 'demo', revision: 2, length_s: 75, arranger: { variant: 'A', version: 1 },
+      tracks: [{ index: 0, name: 'Bass', channel: 1, program: 33, drums: false, note_count: 40, lowest_key: 28,
+        highest_key: 52, devices: ['FDD 1'], voice: 'tone', rule: 'busiest' }],
+      summary: { source_notes: 40, as_written: 40, shifted: 0, shortened: 0, omitted: {} },
+      ranges_hz: { FDD: '50-200' },
+    };
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (url) => new Response(
+      JSON.stringify(url === '/api/player/song' ? song : null), { status: 200 }));
+    const { socket } = renderApp();
+    await establishConnection(socket);
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    expect(button('Wyślij do ESP32').disabled).toBe(true); // no song and no player firmware yet
+
+    fireEvent.change(screen.getByLabelText('Plik MIDI'), { target: { files: [new File([new Uint8Array([0x4d])], 'demo.mid')] } });
+    await waitFor(() => expect(screen.getByText(/demo · 1:15/)).toBeTruthy());
+    const uploaded = { name: 'demo', revision: 1, arranger: { variant: 'A', version: 1 }, notes: 40, dropped: 0, clipped: 0 };
+    const device = { state: 'loaded' as const, position_ms: 0, length_ms: 75000, count: 40, started: 0, refused: 0, uploaded };
+    act(() => socket.receive(connected, idleFirmware, null, null, null, device));
+    expect(screen.getByText(/stan: gotowy/)).toBeTruthy();
+    expect(screen.getByText(/Tabela różni się od utworu na ESP32/)).toBeTruthy(); // revision 1 is not 2
+    expect(button('Pauza').disabled).toBe(true);
+    fireEvent.click(button('Graj'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      url === '/api/player/play' && init?.method === 'POST')).toBe(true));
+
+    act(() => socket.receive(connected, idleFirmware, null, null, null,
+      { ...device, state: 'playing', position_ms: 12000, started: 7, uploaded: { ...uploaded, revision: 2 } }));
+    expect(screen.getByText(/stan: gra · 0:12 \/ 1:15 · zagrane nuty: 7/)).toBeTruthy();
+    expect(screen.queryByText(/Tabela różni się/)).toBeNull();
+    expect(button('Wyślij do ESP32').disabled).toBe(true); // the playing song keeps its notes
+    expect(button('Pauza').disabled).toBe(false);
+    expect(button('Stop').disabled).toBe(false);
   });
 
   it('does not lock controls during short background reservations', async () => {
