@@ -451,7 +451,8 @@ describe('Surrklank interface', () => {
     fireEvent.change(select('Urządzenie 2 Bass'), { target: { value: 'HDD 5' } });
     fireEvent.click(apply());
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
-      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'HDD 5'] }] }))).toBe(true));
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'HDD 5'] },
+        { track: 1, devices: ['HDD 1', 'HDD 2', 'HDD 3'] }] }))).toBe(true));
     await waitFor(() => expect(screen.getByText('ręcznie')).toBeTruthy());
 
     // Export downloads the manual tracks in the format the backend saves.

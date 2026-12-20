@@ -190,7 +190,11 @@ Round 4, agreed 2026-12-20.
 ### Manual override
 - Decision: the UI shows A's automatic mapping; the user may change any track
   before loading. The plan marks overridden tracks as "manual", so thesis
-  results can tell rule decisions from hand decisions.
+  results can tell rule decisions from hand decisions. Applying a change saves
+  every track with notes as shown (all become manual), because a device freed by
+  the change would otherwise go back to the busiest automatic track, so a broken
+  drive could not be kept out. Picking a device of another track takes it from
+  that track; a track left without devices is skipped.
 - Understanding: accepted without check
 
 ### Version naming

@@ -39,6 +39,22 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   const omitted = song ? Object.entries(song.summary.omitted) : [];
   const changed = song !== null && JSON.stringify(edits) !== JSON.stringify(manualEdits(song));
   const devicesOf = (track: PlayerSong['tracks'][number]) => edits[track.index] ?? track.devices;
+  // Applying freezes every track with notes as it is shown, so a device freed by a change stays
+  // free: otherwise the arranger hands it to the busiest automatic track again (a broken FDD 1
+  // would come back on every apply). A track shown without a device is saved as skipped.
+  const frozen = (current: PlayerSong) => current.tracks.filter((track) => track.note_count > 0)
+    .map((track) => ({ track: track.index, devices: devicesOf(track) }));
+  // A device picked for one track leaves the track that played it, so no device plays two tracks.
+  const pick = (current: PlayerSong, index: number, devices: string[]) => setEdits((previous) => {
+    const next = { ...previous, [index]: devices };
+    for (const other of current.tracks) {
+      if (other.index === index) continue;
+      const own = previous[other.index] ?? other.devices;
+      if (own.some((device) => devices.includes(device)))
+        next[other.index] = own.filter((device) => !devices.includes(device));
+    }
+    return next;
+  });
   const live = socketState === 'ready' && connection?.connected === true && device !== null;
   const state = device?.state ?? 'empty';
   // The song holds the instruments from PLAY until it is over and its drives are parked.
@@ -98,19 +114,17 @@ export function PlayerSection({ busy }: { busy: boolean }) {
                 <td><DevicePicker trackName={track.name} drums={track.drums} devices={devicesOf(track)}
                   usedBy={new Map(song.tracks.filter((other) => other.index !== track.index)
                     .flatMap((other) => devicesOf(other).map((device) => [device, other.name] as const)))}
-                  blocked={new Set(Object.entries(edits).filter(([index]) => Number(index) !== track.index)
-                    .flatMap(([, devices]) => devices))}
-                  onChange={(devices) => setEdits((current) => ({ ...current, [track.index]: devices }))} /></td>
+                  onChange={(devices) => pick(song, track.index, devices)} /></td>
                 <td>{track.rule ? ruleLabels[track.rule] ?? track.rule : track.note_count > 0 ? 'brak wolnego urządzenia' : '–'}</td>
               </tr>
             ))}</tbody>
           </table>
           <p>Wybierz urządzenie z listy; „+” dodaje kolejne urządzenie, które gra tę samą ścieżkę, „×” je usuwa,
-            „pomiń ścieżkę” ją wyłącza. Jedno urządzenie gra jedną ścieżkę; urządzenie zajęte przez ścieżkę
-            przypisaną automatycznie można wziąć, a ona dostanie inne wolne.</p>
+            „pomiń ścieżkę” ją wyłącza. Jedno urządzenie gra jedną ścieżkę: wybranie urządzenia innej ścieżki
+            zabiera je tamtej (bez urządzeń zostaje pominięta). „Zastosuj przypisanie” zapisuje wszystkie ścieżki
+            tak, jak są pokazane, więc zwolnione urządzenie (np. niesprawny FDD 1) zostaje wolne.</p>
           <button className={controlStyle} disabled={remap.isPending || !changed}
-            onClick={() => remap.mutate(Object.entries(edits)
-              .map(([track, devices]) => ({ track: Number(track), devices })))}>
+            onClick={() => remap.mutate(frozen(song))}>
             Zastosuj przypisanie
           </button>
           <button className={controlStyle} disabled={remap.isPending}

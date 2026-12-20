@@ -8,19 +8,17 @@ interface DevicePickerProps {
   devices: string[];
   // Device -> name of the other track that plays it now (shown next to the option).
   usedBy: Map<string, string>;
-  // Devices another track has by hand: picking them would map one device to two tracks.
-  blocked: Set<string>;
   onChange: (devices: string[]) => void;
 }
 
 // One list per device of a track; "+" adds another device that plays the same notes,
 // "×" removes one. A drum track lists only HDD, because the arranger plays drums as HDD hits.
-export function DevicePicker({ trackName, drums, devices, usedBy, blocked, onChange }: DevicePickerProps) {
+export function DevicePicker({ trackName, drums, devices, usedBy, onChange }: DevicePickerProps) {
   const groups = drums ? deviceGroups.filter((group) => group.instrument === 'HDD') : deviceGroups;
   const options = groups.flatMap((group) => group.devices);
-  // "+" prefers a device no other track plays, then one an automatic track plays.
-  const free = options.find((device) => !devices.includes(device) && !blocked.has(device) && !usedBy.has(device))
-    ?? options.find((device) => !devices.includes(device) && !blocked.has(device));
+  // "+" prefers a device no other track plays, then takes one from another track.
+  const free = options.find((device) => !devices.includes(device) && !usedBy.has(device))
+    ?? options.find((device) => !devices.includes(device));
   const rows = devices.length > 0 ? devices : [''];
 
   return (
@@ -39,7 +37,7 @@ export function DevicePicker({ trackName, drums, devices, usedBy, blocked, onCha
               <optgroup key={group.instrument} label={group.instrument}>
                 {group.devices.map((option) => (
                   <option key={option} value={option}
-                    disabled={option !== device && (devices.includes(option) || blocked.has(option))}>
+                    disabled={option !== device && devices.includes(option)}>
                     {option}{usedBy.has(option) && option !== device ? ` (${usedBy.get(option)})` : ''}
                   </option>
                 ))}
