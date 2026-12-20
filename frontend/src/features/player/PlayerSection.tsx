@@ -6,7 +6,7 @@ import { loadSong, playerCommand, remapSong, type PlayerCommand } from './player
 import { usePlayerStore } from './player.store';
 import { DevicePicker } from './DevicePicker';
 import {
-  arrangerLabel, describeFault, formatTime, noteName, omissionLabels, playerStateLabels, ruleLabels,
+  arrangerLabel, describeFault, formatTime, manualEdits, noteName, omissionLabels, playerStateLabels, ruleLabels,
   type PlayerSong,
 } from './player.types';
 
@@ -20,15 +20,22 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   const load = useMutation({
     mutationFn: loadSong,
     retry: false,
-    onSuccess: (loaded) => { setSong(loaded); setEdits({}); },
+    // A mapping saved for this file comes back as manual tracks; keep them as edits so the
+    // next change sends them again instead of dropping them.
+    onSuccess: (loaded) => { setSong(loaded); setEdits(manualEdits(loaded)); },
   });
-  const remap = useMutation({ mutationFn: remapSong, retry: false, onSuccess: setSong });
+  const remap = useMutation({
+    mutationFn: remapSong,
+    retry: false,
+    onSuccess: (mapped) => { setSong(mapped); setEdits(manualEdits(mapped)); },
+  });
   const connection = useConnectionStore((state) => state.connection);
   const socketState = useConnectionStore((state) => state.socketState);
   const device = usePlayerStore((state) => state.device);
   const command = useMutation({ mutationFn: playerCommand, retry: false });
   const error = load.error ?? remap.error ?? command.error;
   const omitted = song ? Object.entries(song.summary.omitted) : [];
+  const changed = song !== null && JSON.stringify(edits) !== JSON.stringify(manualEdits(song));
   const devicesOf = (track: PlayerSong['tracks'][number]) => edits[track.index] ?? track.devices;
   const live = socketState === 'ready' && connection?.connected === true && device !== null;
   const state = device?.state ?? 'empty';
@@ -75,13 +82,17 @@ export function PlayerSection({ busy }: { busy: boolean }) {
           <p>Wybierz urządzenie z listy; „+” dodaje kolejne urządzenie, które gra tę samą ścieżkę, „×” je usuwa,
             „pomiń ścieżkę” ją wyłącza. Jedno urządzenie gra jedną ścieżkę; urządzenie zajęte przez ścieżkę
             przypisaną automatycznie można wziąć, a ona dostanie inne wolne.</p>
-          <button className={controlStyle} disabled={remap.isPending || Object.keys(edits).length === 0}
+          <button className={controlStyle} disabled={remap.isPending || !changed}
             onClick={() => remap.mutate(Object.entries(edits)
               .map(([track, devices]) => ({ track: Number(track), devices })))}>
             Zastosuj przypisanie
           </button>
           <button className={controlStyle} disabled={remap.isPending}
             onClick={() => { setEdits({}); remap.mutate([]); }}>Przywróć automatyczne</button>
+          <p>{song.mapping_file
+            ? `Przypisanie ręczne zapisane w ${song.mapping_file}; wraca przy każdym wczytaniu pliku o tej nazwie.`
+            : 'Przypisanie automatyczne. „Zastosuj przypisanie” zapisuje ręczne zmiany do pliku JSON dla tego pliku MIDI.'}
+            {song.mapping_ignored > 0 && ` Pominięto ${song.mapping_ignored} zapisanych ścieżek, które nie pasują już do pliku MIDI.`}</p>
           <p>Nuty źródłowe: {song.summary.source_notes} · bez zmian: {song.summary.as_written} ·
             przesunięte o oktawy: {song.summary.shifted} · skrócone: {song.summary.shortened}
             {omitted.length > 0 && ` · pominięte: ${omitted

@@ -32,3 +32,6 @@ hardware/fabrication/
 hardware/layout/pcb/
 hardware/layout/*.blend
 hardware/layout/*.blend1
+
+# Saved player track mappings (one JSON file per MIDI file)
+data/

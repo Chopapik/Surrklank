@@ -30,6 +30,10 @@ export const playerSongSchema = z.object({
     omitted: z.record(z.string(), z.number()),
   }),
   ranges_hz: z.record(z.string(), z.string()),
+  // The JSON file holding this song's manual mapping (data/player-mappings), null without one.
+  mapping_file: z.string().nullable().optional().default(null),
+  // Saved tracks that no longer match the MIDI file and went back to the arranger.
+  mapping_ignored: z.number().optional().default(0),
 });
 
 // `player` in the WebSocket state: the song on the ESP32 (PLR INFO), null without player firmware.
@@ -52,6 +56,13 @@ export const playerDeviceSchema = z.object({
     clipped: z.number(),
   }).nullable(),
 });
+
+// The tracks mapped by hand in this song, in the shape the mapping editor keeps.
+export function manualEdits(song: PlayerSong): Record<number, string[]> {
+  return Object.fromEntries(song.tracks
+    .filter((track) => track.rule === 'manual' || track.rule === 'skipped')
+    .map((track) => [track.index, track.devices]));
+}
 
 export type PlayerDevice = z.infer<typeof playerDeviceSchema>;
 

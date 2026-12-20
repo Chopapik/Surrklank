@@ -34,6 +34,7 @@ builder.Services.AddSingleton<ServiceBenchService>();
 builder.Services.AddSingleton<LsmService>();
 builder.Services.AddSingleton<HddService>();
 builder.Services.AddSingleton<IArranger, ArrangerA>();
+builder.Services.AddSingleton<IPlayerMappingStore, JsonPlayerMappingStore>();
 builder.Services.AddSingleton<PlayerService>();
 builder.Services.AddSingleton<PlayerDeviceService>();
 builder.Services.AddSingleton<FirmwareJobState>();

@@ -47,6 +47,10 @@ public sealed class PlayerController(PlayerService player, PlayerDeviceService d
         catch (FormatException ex) { return BadRequest(new { message = ex.Message }); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return StatusCode(500, new { message = "Could not save the mapping file: " + ex.Message });
+        }
     }
 
     // Sends the plan shown in the table to the ESP32 (FFF3); refused while a song plays there.

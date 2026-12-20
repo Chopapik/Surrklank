@@ -16,5 +16,7 @@ public sealed record PlayerSummaryDto(int SourceNotes, int AsWritten, int Shifte
 
 public sealed record PlayerArrangerDto(string Variant, int Version);
 
+// MappingFile: the JSON file holding this song's manual mapping, null while it has none.
+// MappingIgnored: saved tracks that no longer match the MIDI file and went to the arranger.
 public sealed record PlayerSongDto(string Name, int Revision, double LengthS, PlayerArrangerDto Arranger, IReadOnlyList<PlayerTrackDto> Tracks,
-    PlayerSummaryDto Summary, IReadOnlyDictionary<string, string> RangesHz);
+    PlayerSummaryDto Summary, IReadOnlyDictionary<string, string> RangesHz, string? MappingFile, int MappingIgnored);

@@ -7,7 +7,7 @@ namespace Surrklank.Features.Player;
 
 // Music player (docs/decisions/music-player.md): holds one song, arranges it and shows the
 // mapping. PlayerDeviceService sends the plan to the ESP32 and plays it there.
-public sealed class PlayerService(IArranger arranger)
+public sealed class PlayerService(IArranger arranger, IPlayerMappingStore mappings)
 {
     private readonly object _sync = new();
     private Song? _song;
@@ -15,6 +15,10 @@ public sealed class PlayerService(IArranger arranger)
     private PerformancePlan? _plan;
     // Raised by every new song or mapping, so the UI can tell whether the ESP32 has this plan.
     private int _revision;
+    // The JSON file holding this song's manual mapping, and how many of its tracks no longer
+    // matched the MIDI file (index and name) and were left to the arranger.
+    private string? _mappingFile;
+    private int _mappingIgnored;
 
     public sealed record CurrentPlan(string Name, int Revision, PerformancePlan Plan);
 
@@ -32,29 +36,61 @@ public sealed class PlayerService(IArranger arranger)
             return _song is null || _plan is null ? null : Describe(_song, _plan);
     }
 
-    // A new song replaces the previous one and starts from the arranger's automatic mapping.
+    // A new song replaces the previous one. It starts from the mapping saved for a MIDI file
+    // of the same name, else from the arranger's automatic mapping.
     public PlayerSongDto Load(Stream midi, string name)
     {
         Song song = MidiSongReader.Read(midi, name);
-        PerformancePlan plan = arranger.Arrange(song, []);
+        (IReadOnlyList<TrackOverride> overrides, int ignored) = Restore(song);
+        PerformancePlan plan;
+        try { plan = arranger.Arrange(song, overrides); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            // The saved devices no longer fit together (for example edited by hand); play automatically.
+            (overrides, ignored) = ([], overrides.Count + ignored);
+            plan = arranger.Arrange(song, overrides);
+        }
         lock (_sync)
         {
-            (_song, _overrides, _plan) = (song, [], plan);
+            (_song, _overrides, _plan) = (song, overrides, plan);
+            _mappingFile = overrides.Count > 0 || ignored > 0 ? mappings.PathOf(song.Name) : null;
+            _mappingIgnored = ignored;
             _revision++;
             return Describe(song, plan);
         }
     }
 
+    // Applies the manual mapping and saves it for this MIDI file; no overrides deletes the file.
     public PlayerSongDto Remap(IReadOnlyList<TrackOverride> overrides)
     {
         lock (_sync)
         {
             Song song = _song ?? throw new InvalidOperationException("Load a MIDI file first");
             PerformancePlan plan = arranger.Arrange(song, overrides);
+            var names = song.Tracks.ToDictionary(track => track.Index, track => track.Name);
+            _mappingFile = mappings.Save(new SavedSongMapping(song.Name, plan.Arranger.ToString(), overrides
+                .Select(manual => new SavedTrackMapping(manual.Track, names.GetValueOrDefault(manual.Track, ""),
+                    manual.Devices.Select(device => device.ToString()).ToList()))
+                .ToList()));
+            _mappingIgnored = 0;
             (_overrides, _plan) = (overrides, plan);
             _revision++;
             return Describe(song, plan);
         }
+    }
+
+    private (IReadOnlyList<TrackOverride> Overrides, int Ignored) Restore(Song song)
+    {
+        SavedSongMapping? saved = mappings.Load(song.Name);
+        if (saved is null) return ([], 0);
+        var overrides = new List<TrackOverride>();
+        foreach (SavedTrackMapping track in saved.Tracks ?? [])
+        {
+            if (song.Tracks.FirstOrDefault(candidate => candidate.Index == track.Track)?.Name != track.Name) continue;
+            try { overrides.Add(new TrackOverride(track.Track, (track.Devices ?? []).Select(Device.Parse).ToList())); }
+            catch (FormatException) { }
+        }
+        return (overrides, (saved.Tracks?.Count ?? 0) - overrides.Count);
     }
 
     private PlayerSongDto Describe(Song song, PerformancePlan plan)
@@ -83,7 +119,8 @@ public sealed class PlayerService(IArranger arranger)
         var ranges = arranger.RangesHz.ToDictionary(range => range.Key.ToString().ToUpperInvariant(),
             range => $"{range.Value.Min:0}-{range.Value.Max:0}");
         return new PlayerSongDto(song.Name, _revision, song.LengthS,
-            new PlayerArrangerDto(plan.Arranger.Variant, plan.Arranger.Version), tracks, summary, ranges);
+            new PlayerArrangerDto(plan.Arranger.Variant, plan.Arranger.Version), tracks, summary, ranges,
+            _mappingFile, _mappingIgnored);
     }
 
     private static string SnakeCase(string name) =>
