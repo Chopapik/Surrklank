@@ -188,8 +188,23 @@ Round 4, agreed 2026-12-20.
   track mapped to an HDD is refused, because HDDs play no tones: a free arm
   cannot be kept in the middle without a position sensor (user decision after
   bench tests).
-- Later: A v3 spreads a chord over several FDDs (notes sounding together sorted
-  by pitch, highest to the first drive of the group).
+- A v3 (2026-12-20): a track has one device list per part. Notes starting at
+  the same moment form a chord, sorted by pitch: part 1 is the highest, part 2
+  the next lower, and so on; every device of a part plays it (doubling, each
+  device in its own range), and a part may be left without a device (its notes
+  omitted as chord_reduced). One device belongs to one part of one track. Each
+  part plays one note at a time and is cut only by its own next note. One
+  device per track keeps the v2 skyline, so the automatic mapping is unchanged.
+  Drum parts keep their positions too (kick, snare, cymbals), so leaving out
+  the kick keeps the snare on its HDD; a drum hit doubled on several HDDs
+  counts as played if any HDD plays it. Mapping files saved by A v1 or v2 list
+  a tone track's devices flat, and then they all played the same notes, so
+  they load as one doubled part. Why: at the bench (user listening, not measured) Bad
+  Apple and FLCL sounded good, Police mixed and Radiohead "2 + 2 = 5" harsh
+  in dense passages; an offline look at those MIDI files showed their rhythm
+  guitars play real chords (not power chords, whose dropped notes are octave
+  copies), so keeping only the top note loses harmony. v2 doubled the top
+  note on every device of a track, which added nothing.
 - Understanding: open
 
 ### Manual override
@@ -265,7 +280,8 @@ Backend `backend/Features/Player/`:
 - `PlayerService`: the feature entry point, song state.
 - `Midi/MidiSongReader`: MIDI file -> song (tracks, notes in seconds, tempo).
 - `Arrangers/IArranger`, `Arrangers/ArrangerA` (variant A, version inside
-  the class): song + overrides -> plan.
+  the class): song + overrides -> plan; `Arrangers/NoteParts` numbers the
+  parts of a track (chord rank, drum kit piece) for the arranger and the preview.
 - `Plan/PerformancePlan` (+ provenance per source note), `Plan/PlanEncoder`
   (binary format for FFF3).
 - `UseCases/LoadSongUseCase` (arrange + encode + FFF3 upload through

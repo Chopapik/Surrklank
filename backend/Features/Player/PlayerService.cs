@@ -70,13 +70,31 @@ public sealed class PlayerService(IArranger arranger, IPlayerMappingStore mappin
             var names = song.Tracks.ToDictionary(track => track.Index, track => track.Name);
             _mappingFile = mappings.Save(new SavedSongMapping(song.Name, plan.Arranger.ToString(), overrides
                 .Select(manual => new SavedTrackMapping(manual.Track, names.GetValueOrDefault(manual.Track, ""),
-                    manual.Devices.Select(device => device.ToString()).ToList()))
+                    PartDevicesConverter.FromParts(manual.Parts)))
                 .ToList()));
             _mappingIgnored = 0;
             (_overrides, _plan) = (overrides, plan);
             _revision++;
             return Describe(song, plan);
         }
+    }
+
+    public PlayerPreviewDto? Preview()
+    {
+        Song? song;
+        PerformancePlan? plan;
+        int revision;
+        lock (_sync) (song, plan, revision) = (_song, _plan, _revision);
+        if (song is null || plan is null) return null;
+        var tracks = song.Tracks.Select(track =>
+        {
+            var parts = NoteParts.PartsBySourceId(track);
+            return new PlayerPreviewTrackDto(track.Index, track.Notes
+                .Select(note => new[] { note.StartS, note.LengthS, note.Key, note.Velocity, parts[note.SourceId] })
+                .ToList());
+        }).ToList();
+        var notes = plan.Notes.Select(note => new[] { note.StartS, note.LengthS, note.FrequencyHz, note.Strength }).ToList();
+        return new PlayerPreviewDto(revision, tracks, notes);
     }
 
     private (IReadOnlyList<TrackOverride> Overrides, int Ignored) Restore(Song song)
@@ -86,8 +104,18 @@ public sealed class PlayerService(IArranger arranger, IPlayerMappingStore mappin
         var overrides = new List<TrackOverride>();
         foreach (SavedTrackMapping track in saved.Tracks ?? [])
         {
-            if (song.Tracks.FirstOrDefault(candidate => candidate.Index == track.Track)?.Name != track.Name) continue;
-            try { overrides.Add(new TrackOverride(track.Track, (track.Devices ?? []).Select(Device.Parse).ToList())); }
+            SongTrack? match = song.Tracks.FirstOrDefault(candidate => candidate.Index == track.Track);
+            if (match?.Name != track.Name) continue;
+            try
+            {
+                var parts = PartDevicesConverter.ToParts(track.Devices);
+                // Up to A v2 several devices of a tone track all played the same notes, so a file
+                // saved then keeps that meaning: one part with every device. Drum lists were
+                // already kick, snare, cymbals.
+                if (saved.Arranger is "A v1" or "A v2" && !match.IsDrums)
+                    parts = [parts.SelectMany(part => part).ToList()];
+                overrides.Add(new TrackOverride(track.Track, parts));
+            }
             catch (FormatException) { }
         }
         return (overrides, (saved.Tracks?.Count ?? 0) - overrides.Count);
@@ -103,7 +131,8 @@ public sealed class PlayerService(IArranger arranger, IPlayerMappingStore mappin
                 track.Notes.Count,
                 track.Notes.Count > 0 ? track.Notes.Min(note => note.Key) : null,
                 track.Notes.Count > 0 ? track.Notes.Max(note => note.Key) : null,
-                assignment?.Devices.Select(device => device.ToString()).ToList() ?? [],
+                NoteParts.LargestChord(track),
+                assignment is null ? [] : PartDevicesConverter.FromParts(assignment.Parts),
                 assignment?.Voice.ToString().ToLowerInvariant(), assignment?.Rule);
         }).ToList();
 

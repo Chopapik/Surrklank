@@ -42,7 +42,7 @@ public enum OmissionReason
     TrackWithoutDevice,
     // The user mapped the track to no device.
     TrackSkipped,
-    // A lower note of a chord on a one-note device (skyline keeps the highest).
+    // A chord note whose part has no device (one device keeps only the highest note).
     ChordReduced,
     // No whole-octave shift brings the pitch into the device range.
     OutOfRange,
@@ -60,7 +60,8 @@ public sealed record PlanNote(int SourceId, Device Device, Voice Voice, double S
 public sealed record Omission(int SourceId, int Track, OmissionReason Reason);
 
 // Rule: the arranger rule that chose the devices ("drums", "vocal", "busiest", "manual", ...).
-public sealed record TrackAssignment(int Track, IReadOnlyList<Device> Devices, Voice Voice, string Rule);
+// Parts are positional (NoteParts): part N lists the devices that play it; empty leaves it out.
+public sealed record TrackAssignment(int Track, IReadOnlyList<IReadOnlyList<Device>> Parts, Voice Voice, string Rule);
 
 // Variant and version are kept apart, so thesis results can be grouped by variant
 // without parsing a name ("A v1", "A v2", "B v1").
@@ -69,7 +70,7 @@ public sealed record ArrangerId(string Variant, int Version)
     public override string ToString() => $"{Variant} v{Version}";
 }
 
-// The arranger's output. Provenance: every source note either has one or more PlanNotes
-// (more than one when a track is doubled on several devices) or exactly one Omission.
+// The arranger's output. Provenance: every source note either has PlanNotes (one per device
+// that plays it, several when its part is doubled) or exactly one Omission.
 public sealed record PerformancePlan(ArrangerId Arranger, IReadOnlyList<TrackAssignment> Assignments,
     IReadOnlyList<PlanNote> Notes, IReadOnlyList<Omission> Omissions);

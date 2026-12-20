@@ -18,4 +18,6 @@ public interface IArranger
     PerformancePlan Arrange(Song song, IReadOnlyList<TrackOverride> overrides);
 }
 
-public sealed record TrackOverride(int Track, IReadOnlyList<Device> Devices);
+// Parts are positional (NoteParts): part N lists the devices that play it, all of them at once;
+// an empty list leaves that part out.
+public sealed record TrackOverride(int Track, IReadOnlyList<IReadOnlyList<Device>> Parts);

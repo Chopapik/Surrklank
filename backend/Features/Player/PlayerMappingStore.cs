@@ -1,11 +1,14 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Surrklank.Features.Player.DTOs;
 
 namespace Surrklank.Features.Player;
 
 // One saved manual mapping: the track index plus its name, so a changed MIDI file with
-// different tracks does not get devices meant for another track.
-public sealed record SavedTrackMapping(int Track, string Name, IReadOnlyList<string> Devices);
+// different tracks does not get devices meant for another track. Devices: one list per part
+// (TrackOverrideDto); older files with one device string or null per part still load.
+public sealed record SavedTrackMapping(int Track, string Name,
+    [property: JsonConverter(typeof(PartDevicesConverter))] IReadOnlyList<IReadOnlyList<string>> Devices);
 
 public sealed record SavedSongMapping(string Song, string Arranger, IReadOnlyList<SavedTrackMapping> Tracks);
 

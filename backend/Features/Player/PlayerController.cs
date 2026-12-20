@@ -40,7 +40,7 @@ public sealed class PlayerController(PlayerService player, PlayerDeviceService d
         try
         {
             var overrides = (request.Overrides ?? [])
-                .Select(manual => new TrackOverride(manual.Track, (manual.Devices ?? []).Select(Device.Parse).ToList()))
+                .Select(manual => new TrackOverride(manual.Track, PartDevicesConverter.ToParts(manual.Devices)))
                 .ToList();
             return Ok(player.Remap(overrides));
         }
@@ -52,6 +52,11 @@ public sealed class PlayerController(PlayerService player, PlayerDeviceService d
             return StatusCode(500, new { message = "Could not save the mapping file: " + ex.Message });
         }
     }
+
+    // The current song's notes and plan for the browser preview.
+    [HttpGet("preview")]
+    public IActionResult Preview() =>
+        player.Preview() is { } preview ? Ok(preview) : NotFound(new { message = "No MIDI file loaded" });
 
     // Sends the plan shown in the table to the ESP32 (FFF3); refused while a song plays there.
     [HttpPost("upload")]
