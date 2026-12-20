@@ -20,12 +20,7 @@ public sealed class FirmwareController(FirmwareService firmware) : ControllerBas
     }
 
     [HttpPost("usb")]
-    public Task<IActionResult> UsbAsync([FromBody] FirmwareRequestDto request, CancellationToken cancellation) => StartAsync("usb", request, cancellation);
-
-    [HttpPost("ota")]
-    public Task<IActionResult> OtaAsync([FromBody] FirmwareRequestDto request, CancellationToken cancellation) => StartAsync("ble", request, cancellation);
-
-    private async Task<IActionResult> StartAsync(string transport, FirmwareRequestDto request, CancellationToken cancellation)
+    public async Task<IActionResult> UsbAsync([FromBody] FirmwareRequestDto request, CancellationToken cancellation)
     {
         if (!LocalOrigin.IsAllowed(Request))
             return StatusCode(403, new
@@ -34,7 +29,7 @@ public sealed class FirmwareController(FirmwareService firmware) : ControllerBas
             });
         try
         {
-            await firmware.StartAsync(transport, request, cancellation);
+            await firmware.StartAsync(request, cancellation);
             return StatusCode(202, firmware.Snapshot());
         }
         catch (DeviceBusyException ex) { return Conflict(new { detail = ex.Message, operation = ex.Operation }); }

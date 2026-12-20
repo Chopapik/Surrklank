@@ -7,7 +7,6 @@ using System.Threading.Channels;
 using SimpleSharpBLE;
 using Surrklank.Features.Application;
 using Surrklank.Features.Connection.DTOs;
-using Surrklank.Features.Firmware.Transport;
 
 namespace Surrklank.Features.Connection;
 
@@ -55,7 +54,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         {
             return new ConnectionDto(_state, _error, _session, _lastPing, _device, _events.ToArray(), _mtu, _discoveryState,
                 _state == "connected" ? _deviceState.AtxOn : null,
-                _state == "connected" ? _deviceState.Firmware : null, _subscribed, _activeOperation?.Reason,
+                _subscribed, _activeOperation?.Reason,
                 _state == "connected" ? _deviceState.PwrOk : null,
                 _state == "connected" ? _deviceState.ActuatorFaults : null,
                 _state == "connected" ? _deviceState.SelectLines : null,
@@ -161,9 +160,6 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         public Task<string> SendCommandAsync(string command, CancellationToken token = default) => Owner.SendCommandAsync(command, token);
         public Task<JsonElement> ReadInfoAsync(CancellationToken token = default) => Owner.ReadInfoAsync(token);
         public Task RefreshLaboratoryAsync(CancellationToken token) => Owner.RefreshLaboratoryAsync(token);
-        public Task WaitForFlashReadyAsync(CancellationToken token) => Owner.WaitForFlashReadyAsync(token);
-        public Task TransferAsync(BleOtaService ota, byte[] image, Action<double, object> progress, CancellationToken token) =>
-            ota.TransferAsync(Owner.Current, image, progress, token);
         public int SongChunkCapacity => Owner.SongChunkCapacity;
         public Task WriteSongChunkAsync(byte[] chunk, CancellationToken token) =>
             Owner.Current.WriteCommandAsync(Service, Song, chunk, token);
@@ -262,7 +258,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
             // Firmware for three FDD modules reports 12; older images have no field and drive 8.
             int fddCount = information.TryGetProperty("fdd_count", out var count) ? count.GetInt32() : LaboratoryState.LegacyDeviceCount;
             laboratory.Reset(laboratorySupported, fddCount);
-            // Old images remain readable for the first OTA migration. New images must subscribe.
+            // Images without events_version cannot notify; they stay readable through INFO.
             if (information.TryGetProperty("events_version", out var version) && version.GetInt32() == 1)
             {
                 await current.NotifyAsync(Service, Info, bytes => ReceiveState(current, thisSession, bytes), cancellation);
@@ -364,8 +360,8 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         return Encoding.ASCII.GetString(await client.ReadAsync(Service, Command, cancellation));
     }
 
-    // SimpleBLE 1.2.0 on macOS reports CoreBluetooth's write-without-response payload as Mtu
-    // (see BleOtaService); other platforms use the 20-byte minimum, as the OTA transfer does.
+    // SimpleBLE 1.2.0 on macOS reports CoreBluetooth's write-without-response payload as Mtu;
+    // other platforms use the 20-byte ATT minimum.
     private int SongChunkCapacity
     {
         get
@@ -447,26 +443,6 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
                 laboratory.Read(snapshot);
             laboratory.Refreshed();
             laboratory.SetAvailable();
-        }
-    }
-
-    private async Task WaitForFlashReadyAsync(CancellationToken cancellation)
-    {
-        while (true)
-        {
-            Task changed;
-            lock (_sync)
-            {
-                if (_state != "connected")
-                    throw new InvalidOperationException("BLE disconnected while waiting for flash");
-                var firmware = _deviceState.Firmware;
-                if (firmware?.Error is not (null or 0))
-                    throw new InvalidOperationException($"ESP flash write failed: {firmware.Error}");
-                if (firmware?.Stage == "ready")
-                    return;
-                changed = _stateChanged.Task;
-            }
-            await changed.WaitAsync(cancellation);
         }
     }
 

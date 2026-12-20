@@ -3,7 +3,7 @@
 ## Build and dependencies
 
 Firmware uses PlatformIO `espressif32@6.12.0` with ESP-IDF 5.5. It does not use
-Arduino. Espressif's `ble_conn_mgr`, `ble_services` and `ble_ota_raw` components
+Arduino. Espressif's `ble_conn_mgr` and `ble_services` components
 are pinned to commit `5fbb2597b88f21ec41e952f81292ccd6ae569761` in
 `firmware/src/idf_component.yml`. Component-manager downloads are generated
 dependencies, not application source.
@@ -18,9 +18,9 @@ compiler (`c++`), against GPIO/FreeRTOS/ESP-IDF stubs where needed, and runs
 the matching `*_test.cpp` or embedded checks. `firmware/dependencies.lock`
 records the component versions the build resolved. These commands
 build/check locally and do not connect to a physical ESP32.
-Physical USB or BLE OTA upload is a separate, explicitly authorized action.
+Physical USB upload is a separate, explicitly authorized action.
 
-`main.cpp` initializes ATX output before NVS, BLE and OTA. `atx_power.cpp`
+`main.cpp` initializes ATX output before NVS and BLE. `atx_power.cpp`
 initializes GPIO19 LOW, samples/debounces the GPIO13 button and owns the
 maintenance lock. `ble_connection.cpp` advertises `EM-MIDI-IDF` through the
 official connection manager and implements FFF1 commands and FFF2 state
@@ -28,76 +28,36 @@ notifications. See [BLE application protocol](BLE-PROTOCOL.md). The application
 requests 251-byte BLE Data Length Extension and a 15 ms connection interval;
 actual link parameters are observed, not assumed.
 
-`ota_update.cpp` connects the official OTA profile to ESP-IDF flash and boot
-APIs. Completed sectors enter a bounded FreeRTOS queue; flash writes happen
-outside the BLE callback. A static 64 KiB buffer batches sequential writes at
-erase-block boundaries. Session epochs discard queued data from an aborted
-transfer. Queue/window sizes bound memory use. An incomplete transfer is
-aborted on disconnect or timeout without selecting it for boot.
-
-## Official BLE OTA transport
-
-Service `0x8018` uses receive-firmware characteristic `0x8020` and command
-characteristic `0x8022`. The backend subscribes to both notification streams
-before START. The 20-byte command includes a little-endian opcode (START `1`,
-STOP `2`), firmware size for START and CRC16-XMODEM at bytes 18–19. The command
-ACK reports acceptance and the receiver's sector window. Firmware packets carry
-sector index, packet sequence and data; the final packet of a sector contains
-its CRC16-XMODEM. Sectors contain at most 4096 firmware bytes, with official
-sector receipts. The sender introduces no separate data or credit protocol.
-
-The sender uses one sector in flight, awaiting its receipt before sending the
-next. This bounds receiver queue pressure during flash erase/write stalls.
-After each full 64 KiB group it waits one second before the next group.
-This pacing is not an acknowledgment of committed flash; final ready/identity
-verification remains mandatory. SimpleBLE 1.2.0
-reports the write-without-response payload length on macOS. Other platforms
-use a 20-byte payload until their native behavior is verified; their OTA
-throughput is unknown. An ACK means a sector was accepted into the application
-queue, not written to flash. FFF2 and FFF1 INFO report committed flash bytes
-and the same `idle`/`writing`/`ready`/`failed` stage mapping.
-
 ## Maintenance and verification
 
-Before either upload, the client must confirm physical isolation: USB power
-only, with ATX and register/instrument wiring disconnected. The backend
-reserves the BLE device for the entire job, including work after HTTP 202.
-On a connected ATX-capable image it sends `ATX PREPARE`, reads INFO and requires
-OFF. The firmware also forces OFF at OTA START; ON commands and button presses
-remain blocked until ESP32 restart, including after a failed transfer. An
+Firmware is flashed over USB only, because BLE OTA was unreliable and kept a
+static 64 KiB flash buffer plus a queue and task in RAM that the music player
+needs for notes. The partition table has one `factory` application
+(2 MiB) and no `otadata`, so there is no rollback or trial image; a bad image
+is fixed by flashing again over USB. The old `otadata` range 0xd000–0xf000
+stays unused, because NVS must keep its offset and size to keep stored drive
+settings.
+
+Before upload, the client must confirm physical isolation: USB power only, with
+ATX and register/instrument wiring disconnected. The backend reserves the BLE
+device for the entire job, including work after HTTP 202. On a connected
+ATX-capable image it sends `ATX PREPARE`, reads INFO and requires OFF; ON
+commands and button presses then remain blocked until ESP32 restart. An
 unreachable device or older image cannot be switched off over BLE; physical
 isolation is essential. See [wiring](WIRING.md) and [ownership](ARCHITECTURE.md).
 
-USB provisioning selects a CP2102 port, releases the BLE connection and runs
-PlatformIO's upload target, writing bootloader, partition table and application.
-BLE OTA builds the current application and transfers it to the inactive slot.
-The sender waits for ESP32 flash `ready` (15 s deadline on subscribed FFF2),
-then reads one FFF1 INFO snapshot to verify `ready` and zero error. If the event
-is missing but the link remains usable, it attempts one INFO reconciliation
-with a fresh 10 s cancellation budget. A known flash error fails the job; an
-unresolved result is `uncertain` and the image is never resent automatically.
-If a sector-receipt timeout occurs after the device has finished flashing,
-one INFO reconciliation checks `ready`, zero error and the complete image byte
-count before proceeding to reboot. A missing receipt alone does not prove that
-flash failed; incomplete or unconfirmed results do not trigger image replay.
-An older image without FFF2 notifications uses bounded legacy ready reads for
-its first update.
-
-After BLE flash validation, the backend requests REBOOT. Both upload modes
-reconnect and compare the running image identity with the image that was
-written, verify a PING/PONG exchange, and confirm any trial image before
-reporting `complete`. USB reads the identity back from `firmware.bin` after the
-upload, because the upload target rebuilds and relinks before it flashes, so
-the earlier build sha no longer describes the device. Progress reaching 100%
-alone is not success. The ESP-IDF partition table has `ota_0`, `ota_1` and
-`otadata` with rollback enabled; an unconfirmed trial rolls back after 60
-seconds. If both application slots are unusable, physical USB recovery is
-required. The accepted BLE transfer target is at most 60 seconds, not a
-guarantee on every host or radio link.
+The job selects a CP2102 port, releases the BLE connection, builds and runs
+PlatformIO's upload target, writing bootloader, partition table and
+application. It then reconnects, compares the running image identity (INFO
+`identity`, the ELF SHA-256) with the image that was written and verifies a
+PING/PONG exchange before reporting `complete`. The identity is read back from
+`firmware.bin` after the upload, because the upload target rebuilds and relinks
+before it flashes, so the earlier build sha no longer describes the device.
+Progress reaching 100% alone is not success.
 
 The browser has no manual upload-cancel action. Closing it does not cancel the
 server job. Shutdown cancels owned work; a cancelled or failed operation must
-be inspected before retry because boot selection may already be committed.
+be inspected before retry because the flash may be partly written.
 Native SimpleBLE calls may not stop immediately when a cancellation token
 expires. The reservation stays owned until an in-flight call returns; it is
 never released by a wrapper timeout while native work continues.
@@ -107,8 +67,7 @@ system temporary directory's `surrklank-idf/`. Firmware does not enable Secure
 Boot, flash encryption, signed-image authorization or anti-replay protection,
 and does not change eFuses. Private legacy signing keys remain outside Git.
 Maintenance is rejected while any instrument plays (the ATX lock in
-[Firmware layers](#firmware-layers)); OTA START also checks this firmware lock.
-Stop and finish parking before maintenance.
+[Firmware layers](#firmware-layers)). Stop and finish parking before maintenance.
 
 ## Firmware layers
 
@@ -119,7 +78,7 @@ the instruments instead of copying their checks:
 |---|---|---|
 | Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`), `player_mode.cpp` (`PLR`, FFF3 upload) | FFF1 text to instrument calls and back to the reply text; the player also keeps the song plan in RAM |
 | Instruments | `instruments.cpp` over `fdd_engine`, `lsm_engine`, `hdd_engine`, `song_sequencer`, `service_bench` | the engines, the song sequencer, the start gate, the instruments owner, the ATX lock, stored drive settings, FDD reports and history |
-| Platform | `motion_bus.cpp`, `atx_power`, `ble_connection`, `ota_update`, `drive_settings`, `led_boards` | 595/165 bus, motion task, bus power, ULT faults, LEDs, BLE, OTA |
+| Platform | `motion_bus.cpp`, `atx_power`, `ble_connection`, `drive_settings`, `led_boards` | 595/165 bus, motion task, bus power, ULT faults, LEDs, BLE |
 
 - Calls go down only: modes call `instruments::`, never an engine, because a
   second copy of the start gate in another mode would drift from the first.
@@ -135,7 +94,7 @@ the instruments instead of copying their checks:
   loss or BLE disconnect.
 - Every start (FDD BEGIN, LSM PLAY, HDD PLAY/HIT/BEAT) claims the ATX
   instruments lock and it ends only when every instrument is idle, so ATX OFF
-  and OTA preparation wait for the last tone of any instrument.
+  and maintenance preparation wait for the last tone of any instrument.
 - `motion::Guard` is one recursive lock over everything the motion task
   touches, because service mode composes several instrument calls under one
   guard for a whole command.
@@ -378,9 +337,6 @@ measurement. Those cadence observations were made with shorter frames and do
 not carry over to the 72-bit PCB frame; repeat them on the modules. Other drives and disconnected-sensor
 faults have not been exercised physically. Keep ATX OFF during uploads.
 
-References: [Espressif BLE OTA example](https://github.com/espressif/esp-iot-solution/tree/5fbb2597b88f21ec41e952f81292ccd6ae569761/examples/bluetooth/ble_profiles/ble_ota),
-[ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-reference/system/ota.html).
-
 ### Service mode
 
 Service mode is a deliberate bring-up tool: the user drives module outputs by
@@ -469,7 +425,7 @@ at the same time.
   shaft one way for its whole duration and there is no homing or position.
 - `LSM PLAY <mask> <mHz> <ms>` starts every chosen motor together at one
   frequency (1–300 Hz, 1–60000 ms); a playing motor restarts. It is refused without
-  a live bus, in service mode, during BUS TEST or OTA preparation
+  a live bus, in service mode, during BUS TEST or maintenance preparation
   (`ERR LSM BUSY`), and when a
   chosen slot reads ULT LOW (`ERR LSM FAULT`), which also catches an actuator
   branch with no module connected, but not a module missing at the end of the

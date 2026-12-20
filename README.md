@@ -31,7 +31,7 @@ flowchart TB
         FE <-->|"HTTP + WebSocket"| BE
     end
     subgraph FW["ESP32 firmware (ESP-IDF)"]
-        BLE["<b>BLE GATT server</b><br>FFF1 commands, FFF2 notifications, OTA"]
+        BLE["<b>BLE GATT server</b><br>FFF1 commands, FFF2 notifications, FFF3 song upload"]
         ENG["<b>Engines</b><br>FDD Laboratory, LSM Laboratory, HDD Laboratory, service mode"]
         DRV["<b>Hardware drivers</b><br>shift-register bus, ATX power, panel"]
         BLE --> ENG --> DRV

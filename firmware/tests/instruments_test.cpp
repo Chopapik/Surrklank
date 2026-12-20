@@ -8,7 +8,7 @@
 #include <vector>
 
 bool atx_on = true, rails_up = true;
-// ATX instruments lock as in atx_power.cpp: refused while OFF or during OTA preparation.
+// ATX instruments lock as in atx_power.cpp: refused while OFF or during maintenance preparation.
 bool maintenance = false, instruments_claimed = false;
 namespace atx {
 bool is_on() { return atx_on; }
@@ -574,7 +574,7 @@ int main() {
     assert(hdd_engine.active() && instruments_claimed); // the HDD hit still holds it
     run_until_idle();
     assert(!instruments_claimed && instruments::owner() == Mode::idle);
-    // OTA preparation holds ATX: LSM and HDD starts are refused like LAB BEGIN.
+    // Maintenance preparation holds ATX: LSM and HDD starts are refused like LAB BEGIN.
     maintenance = true;
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM BUSY"));

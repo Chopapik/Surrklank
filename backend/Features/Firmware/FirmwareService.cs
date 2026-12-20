@@ -18,30 +18,25 @@ public sealed class FirmwareService(IDeviceConnection connection, FirmwareUpdate
     public Task<IReadOnlyList<SerialPortDto>> PortsAsync(CancellationToken cancellation = default) =>
         toolchain.ListPortsAsync(cancellation);
 
-    public async Task StartAsync(string transport, FirmwareRequestDto request, CancellationToken requestCancellation)
+    public async Task StartAsync(FirmwareRequestDto request, CancellationToken requestCancellation)
     {
         if (!request.IsolatedHardwareConfirmed)
             throw new ArgumentException("Confirm isolated ESP32: USB only, ATX and register/instrument wiring disconnected");
-        if (transport is not ("usb" or "ble"))
-            throw new ArgumentException("Unknown transport");
 
         var operation = await connection.ReserveAsync("firmware_update", requestCancellation);
         try
         {
             if (laboratory.HasActivity)
                 throw new DeviceBusyException("laboratory");
-            if (transport == "usb")
-            {
-                var ports = await PortsAsync(requestCancellation);
-                if (string.IsNullOrWhiteSpace(request.Port) || !ports.Any(port => port.Port == request.Port))
-                    throw new ArgumentException("Select the connected ESP32 CP2102 port explicitly");
-            }
+            var ports = await PortsAsync(requestCancellation);
+            if (string.IsNullOrWhiteSpace(request.Port) || !ports.Any(port => port.Port == request.Port))
+                throw new ArgumentException("Select the connected ESP32 CP2102 port explicitly");
             lock (_sync)
             {
                 job.Begin();
                 _cancellation = new CancellationTokenSource();
                 var token = _cancellation.Token;
-                _task = Task.Run(() => RunAsync(operation, transport, request.Port, token));
+                _task = Task.Run(() => RunAsync(operation, request.Port, token));
             }
         }
         catch
@@ -51,22 +46,15 @@ public sealed class FirmwareService(IDeviceConnection connection, FirmwareUpdate
         }
     }
 
-    private async Task RunAsync(IDeviceOperation operation, string transport,
-        string? port, CancellationToken cancellationToken)
+    private async Task RunAsync(IDeviceOperation operation, string port, CancellationToken cancellationToken)
     {
         try
         {
-            await update.ExecuteAsync(operation, transport, port, cancellationToken);
+            await update.ExecuteAsync(operation, port, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            job.Record("cancelled", error: "Operation cancelled; inspect device state before retrying (boot selection may already be committed)");
-            await operation.DisconnectAsync();
-        }
-        catch (FirmwareOutcomeUnknownException ex)
-        {
-            logger.LogWarning(ex, "Firmware outcome is uncertain");
-            job.Record("uncertain", error: ex.Message);
+            job.Record("cancelled", error: "Operation cancelled; inspect device state before retrying (the flash may be partly written)");
             await operation.DisconnectAsync();
         }
         catch (Exception ex)

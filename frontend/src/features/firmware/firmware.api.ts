@@ -3,7 +3,6 @@ import {
   firmwareSnapshotSchema,
   serialPortsSchema,
   type FirmwareSnapshot,
-  type FirmwareTransport,
   type SerialPort,
 } from './firmware.types';
 
@@ -14,11 +13,8 @@ export async function listFirmwarePorts(): Promise<SerialPort[]> {
   return ports.data;
 }
 
-export async function startFirmwareUpload(
-  transport: FirmwareTransport,
-  port: string,
-): Promise<FirmwareSnapshot> {
-  const response = await fetch(`/api/firmware/${transport}`, {
+export async function startFirmwareUpload(port: string): Promise<FirmwareSnapshot> {
+  const response = await fetch('/api/firmware/usb', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ isolatedHardwareConfirmed: true, port }),

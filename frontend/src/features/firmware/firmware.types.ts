@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import { deviceInfoSchema } from '../connection/connection.types';
 
-export type FirmwareTransport = 'usb' | 'ota';
-
 export const serialPortsSchema = z.array(z.object({
   port: z.string(),
   name: z.string(),
@@ -11,10 +9,8 @@ export type SerialPort = z.infer<typeof serialPortsSchema>[number];
 
 const firmwareResultSchema = deviceInfoSchema.extend({
   transfer_seconds: z.number(),
-  transfer_interval_us: z.number().nullable(),
   build_seconds: z.number(),
   total_seconds: z.number(),
-  transport: z.enum(['usb', 'ble']),
 });
 export type FirmwareResult = z.infer<typeof firmwareResultSchema>;
 

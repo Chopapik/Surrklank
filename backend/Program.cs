@@ -12,7 +12,6 @@ using Surrklank.Features.Player.Arrangers;
 using Surrklank.Features.Service;
 using Surrklank.Features.Firmware;
 using Surrklank.Features.Firmware.Toolchain;
-using Surrklank.Features.Firmware.Transport;
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -28,7 +27,6 @@ builder.Services.AddSingleton<PlayLaboratoryBatchUseCase>();
 builder.Services.AddSingleton<LaboratoryService>();
 builder.Services.AddSingleton<BleConnectionService>();
 builder.Services.AddSingleton<IDeviceConnection>(provider => provider.GetRequiredService<BleConnectionService>());
-builder.Services.AddSingleton<BleOtaService>();
 builder.Services.AddSingleton<AtxService>();
 builder.Services.AddSingleton<DrivesService>();
 builder.Services.AddSingleton<DiagnosticsService>();

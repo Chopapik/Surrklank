@@ -30,7 +30,7 @@ Mode owner();
 
 // Mode calls. Each takes motion::Guard itself. Every start claims the ATX
 // instruments lock; it is released when every instrument is idle, so ATX OFF
-// and OTA preparation wait for the last tone. Stops work in any mode.
+// and maintenance preparation (ATX PREPARE) wait for the last tone. Stops work in any mode.
 Result lsm_play(Mode mode, lsm::Mask motors, uint32_t rate_mhz, uint32_t duration_ms);
 void lsm_stop(int motor);
 void lsm_stop_all();

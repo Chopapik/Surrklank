@@ -33,10 +33,9 @@ WebSocket boundaries. The composition root remains `backend/Program.cs`.
 | `LaboratoryState` | Merge FFF2 device telemetry and FFF1 snapshots; invalidate lost state |
 | `ApplicationStateService` | Combine feature snapshots for HTTP and WebSocket responses |
 | `FirmwareService` | Start/stop the background job and retain the device reservation |
-| `FirmwareUpdateUseCase` | Coordinate preparation, build, transfer, reboot and image verification |
+| `FirmwareUpdateUseCase` | Coordinate preparation, build, USB upload and image verification |
 | `FirmwareJobState` | Own job snapshots, progress events and maintenance logs |
 | `PlatformIoToolchain` | Enumerate CP2102 ports and execute PlatformIO builds/USB uploads |
-| `BleOtaService` | Transfer the image using Espressif's official BLE OTA profile |
 | `StateService` | Wake browser WebSocket senders when snapshots change |
 
 `GET /api/connection` returns an on-demand `ApplicationDto` with `connection`
@@ -103,10 +102,9 @@ workflow tests; there is no persistence repository in this application.
 
 `FirmwareService` retains the reservation after returning HTTP 202. It runs
 `FirmwareUpdateUseCase` inside the background job and releases the reservation
-during cleanup. For USB the use case releases BLE before PlatformIO upload;
-for BLE OTA it uses the existing session and the official OTA profile. Both
-require physical-isolation confirmation. See [firmware operation](FIRMWARE.md)
-for the update sequence and uncertain outcomes.
+during cleanup. The use case releases BLE before the PlatformIO USB upload and
+reconnects to verify the image. Firmware is flashed over USB only; see
+[firmware maintenance](FIRMWARE.md#maintenance-and-verification).
 
 ## Laboratory batches
 
@@ -164,10 +162,10 @@ The main entry points; the feature table above lists the rest.
 | `POST /api/laboratory/stop` | Stop and park one FDD |
 | `POST /api/laboratory/stop/all` | Stop and park all FDDs |
 | `GET /api/firmware/ports` | Available CP2102 ports |
-| `POST /api/firmware/usb`, `POST /api/firmware/ota` | Start a firmware job |
+| `POST /api/firmware/usb` | Start a USB firmware job |
 | `WS /ws` | `state` / `laboratory` snapshots and connection actions |
 
-Firmware requests require `{"isolatedHardwareConfirmed":true}`; USB also needs
+Firmware requests require `{"isolatedHardwareConfirmed":true}` and
 `"port":"<selected CP2102 port>"`. Local-origin checks apply to mutating HTTP
 requests and browser WebSockets. See [request and state flow](#request-and-state-flow) and the
 [BLE application protocol](BLE-PROTOCOL.md).
@@ -185,14 +183,14 @@ Drives on two PCB FDD modules home and play (user report, see the
 [bring-up state](FIRMWARE.md#bring-up-chain-test)); electrical levels, pulse
 accuracy and other drive models remain unverified.
 The app has no manual firmware-cancel command. FFF2 delivery is not acknowledged by the
-application, so an isolated final ATX/firmware event can remain unseen until reconnect.
+application, so an isolated final ATX event can remain unseen until reconnect.
 The backend reconciles detected sequence gaps and explicit ATX commands with a
 one-shot INFO request; it does not poll ATX periodically. Physical ATX output
 voltage is not measured; PWR_OK is the supply's own rail-good signal.
 Drives, Diagnostics, Service, LSM, HDD and player device failure paths (busy reservation, refused
 or failed `FDD SELECT`, `SVC`, `LSM` or `HDD` commands, a beat refused after the old one stopped, refused bus test, missing INFO
 fields on older firmware) have no automated C# tests; `backend/checks/` covers
-only the state decoder, timing replay and the OTA sender.
+only the state decoder and timing replay.
 
 ## Timing correspondence
 

@@ -122,11 +122,8 @@ export function App() {
         <select className={controlStyle} aria-label="Port USB" value={selectedPort} onChange={(event) => setSelectedPort(event.target.value)}>
           {ports.map((port) => <option key={port.port} value={port.port}>{port.port}</option>)}
         </select>
-        <button className={controlStyle} disabled={!ready || busy} onClick={() => requestUpload('usb')}>
+        <button className={controlStyle} disabled={!ready || busy} onClick={requestUpload}>
           Kompiluj i wgraj przez USB
-        </button>
-        <button className={controlStyle} disabled={!ready || busy} onClick={() => requestUpload('ota')}>
-          Kompiluj i wgraj przez BLE OTA
         </button>
         <p>{firmwareStageLabel(firmware.stage)}{lastFirmwareAt(firmware) && <span> · {lastFirmwareAt(firmware)}</span>}</p>
         {(error || firmware.error) && <p role="alert">{error || firmware.error}</p>}

@@ -675,7 +675,7 @@ nodes. +3.3 V (orange) is not used.
 
 ## Maintenance
 
-Before USB flashing or OTA, ATX stays OFF. For USB flashing also remove the
+Before USB flashing, ATX stays OFF. Also remove the
 +5VSB jumper and disconnect both ribbons, so the ESP32 runs from USB only.
 Never power instruments during an upload.
 

@@ -47,7 +47,7 @@ class FakeWebSocket {
 const connected: ConnectionSnapshot = {
   state: 'connected', connected: true, error: null, session: 1,
   last_ping: null, device: null, events: [], mtu: 498, discovery: 'connected',
-  atx_on: null, subscribed: false, operation: null, device_firmware: null,
+  atx_on: null, subscribed: false, operation: null,
   pwr_ok: null, actuator_faults: null, select_lines: null, bus_test: null, service: null,
 };
 const idleFirmware: FirmwareSnapshot = {
@@ -207,8 +207,8 @@ describe('Surrklank interface', () => {
   it('shows firmware progress from WebSocket and disables conflicting actions', async () => {
     const { socket } = renderApp();
     await establishConnection(socket);
-    act(() => socket.receive(connected, { ...idleFirmware, stage: 'ble_upload', busy: true, progress: 50 }));
-    expect(screen.getByText('Wgrywanie przez BLE…')).toBeTruthy();
+    act(() => socket.receive(connected, { ...idleFirmware, stage: 'usb_upload', busy: true, progress: 50 }));
+    expect(screen.getByText('Wgrywanie przez USB…')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('Trwa aktualizacja firmware');
     expect((screen.getByRole('progressbar') as HTMLProgressElement).value).toBe(50);
     expect((screen.getByRole('button', { name: 'Ping' }) as HTMLButtonElement).disabled).toBe(true);
@@ -513,12 +513,12 @@ describe('Surrklank interface', () => {
     });
   });
 
-  it('does not send an OTA request when isolation confirmation is cancelled', async () => {
+  it('does not send an upload request when isolation confirmation is cancelled', async () => {
     const fetchMock = vi.mocked(fetch);
     vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { socket } = renderApp();
     await establishConnection(socket);
-    fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez BLE OTA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }));
     expect(fetchMock).toHaveBeenCalledTimes(1); // Port list only.
   });
 
@@ -529,10 +529,10 @@ describe('Surrklank interface', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { socket } = renderApp();
     await establishConnection(socket);
-    fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez BLE OTA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }));
     await screen.findByText('Device is busy');
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    expect(fetchMock).toHaveBeenCalledTimes(2); // Port list and one OTA request.
+    expect(fetchMock).toHaveBeenCalledTimes(2); // Port list and one upload request.
   });
 
   it('keeps the last confirmed state and disables device commands when WebSocket closes', async () => {

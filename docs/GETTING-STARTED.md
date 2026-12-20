@@ -98,15 +98,14 @@ Timestamp precision is not independently validated synchronization accuracy.
 ## Firmware maintenance
 
 Isolate the ESP32 before an upload: USB only, with ATX and register/instrument
-wiring disconnected. The interface asks for this confirmation. USB provisioning
-requires selecting the connected CP2102 port; BLE OTA transfers only the
-application image. The application builds from the current `firmware/` sources.
-Neither mode changes eFuses or flash security settings.
+wiring disconnected. The interface asks for this confirmation. Firmware is flashed
+over USB only: select the connected CP2102 port. The application builds from
+the current `firmware/` sources. The upload does not change eFuses or flash
+security settings.
 
 Maintenance blocks conflicting device controls. An upload request returns HTTP
 202 when the job starts; completion or failure is reported over `/ws`. A busy
-device returns HTTP 409 with a reason. If the flash outcome cannot be confirmed,
-the job is `uncertain` and does not resend the image automatically. Closing the
+device returns HTTP 409 with a reason. Closing the
 browser does not cancel an upload. See [firmware operation](FIRMWARE.md).
 
 ## Offline checks
@@ -122,7 +121,7 @@ pio run -d firmware -e esp32
 ```
 
 Each `backend/checks/test_*.py` compiles production C# files (the FFF2 state
-decoder, the timing replay service, the BLE OTA sender) into a temporary .NET
+decoder, the timing replay service) into a temporary .NET
 harness with offline substitutes; each `firmware/tests/test_*.py` compiles
 production C++ modules with a host compiler and GPIO/FreeRTOS stubs (see
 [FIRMWARE.md](FIRMWARE.md#build-and-dependencies)). These checks and builds do

@@ -8,7 +8,8 @@ song_sequencer and FDD song mode. Step 3 (this commit): FFF3 upload
 PlanEncoder, LoadSongUseCase, PlayerDeviceService) and UI controls
 (Wyślij do ESP32, Graj/Wznów, Pauza, Od początku, Stop, position).
 In progress: nothing half-made.
-Next step: user flashes the step-3 firmware and, only with the user's word,
+Next step: user flashes the firmware over USB (OTA is removed; the first
+flash also writes the new single-app partition table) and, only with the user's word,
 a bench test: send flcl.mid, play, pause, stop; then step 4 (panel
 PLAY/PREV/STOP while a song is loaded, per-note FFF2 reports).
 Dead ends: HDD grid upload over FFF1 text (about 3.5 s for 64 steps x 4
@@ -16,7 +17,8 @@ drives); DryWetMIDI's writer splits meta events into their own chunk, so test
 files are built type 1 with a tempo chunk or written SingleTrack.
 Waiting for user: understanding checks marked open in the log.
 Unverified: nothing of the player ran on hardware: FFF3 throughput and lost
-writes on macOS, heap for big songs, 2 ms select lead, ramp after rests, CPU
+writes on macOS, heap for big songs (OTA removal freed about 66 KB static RAM plus its queue
+and task; flcl/level1 failed with ERR PLR MEMORY before), 2 ms select lead, ramp after rests, CPU
 load. backend/checks/test_laboratory_timing.py fails before this work (its
 fake LaboratoryState lacks DeviceCount).
 Read first: docs/decisions/music-player.md, docs/BLE-PROTOCOL.md#fff3-song-plan-upload,
