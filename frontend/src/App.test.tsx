@@ -418,11 +418,18 @@ describe('Surrklank interface', () => {
     expect(screen.getByText(/aranżera A v1/)).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/song' && init?.body instanceof FormData)).toBe(true);
     expect(screen.getByText('E1–E3')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: 'Urządzenia Drums' }) as HTMLInputElement).value).toBe('HDD 1 + HDD 2 + HDD 3');
+    const select = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
+    expect([1, 2, 3].map((n) => select(`Urządzenie ${n} Drums`).value)).toEqual(['HDD 1', 'HDD 2', 'HDD 3']);
+    // A drum track lists only HDD; other tracks see who plays a device now.
+    expect(Array.from(select('Urządzenie 1 Drums').options).every((option) => option.value.startsWith('HDD'))).toBe(true);
+    expect(Array.from(select('Urządzenie 1 Bass').options).some((option) => option.text === 'HDD 1 (Drums)')).toBe(true);
     expect(screen.getByText(/dźwięk perkusji bez HDD 10/)).toBeTruthy();
     const apply = () => screen.getByRole('button', { name: 'Zastosuj przypisanie' }) as HTMLButtonElement;
     expect(apply().disabled).toBe(true); // nothing edited
-    fireEvent.change(screen.getByRole('textbox', { name: 'Urządzenia Bass' }), { target: { value: 'LSM 2 + HDD 5' } });
+    fireEvent.change(select('Urządzenie 1 Bass'), { target: { value: 'LSM 2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj urządzenie Bass' }));
+    expect(select('Urządzenie 2 Bass').value).toBe('FDD 1'); // the first device no track plays
+    fireEvent.change(select('Urządzenie 2 Bass'), { target: { value: 'HDD 5' } });
     fireEvent.click(apply());
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
       init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'HDD 5'] }] }))).toBe(true));

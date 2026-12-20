@@ -124,9 +124,14 @@ export const omissionLabels: Record<string, string> = {
   simultaneous_hit: 'równoczesne uderzenie',
 };
 
-// "FDD 3 + HDD 4" -> ["FDD 3", "HDD 4"]; "-" or nothing skips the track.
-export const parseDevices = (text: string) =>
-  text.trim() === '-' ? [] : text.split(/[+,]/).map((part) => part.trim()).filter((part) => part.length > 0);
+// Every device of the ensemble, as the API writes it ("FDD 3"), grouped for the device lists.
+const range = (instrument: string, count: number) =>
+  Array.from({ length: count }, (_, index) => `${instrument} ${index + 1}`);
+export const deviceGroups = [
+  { instrument: 'FDD', devices: range('FDD', 12) },
+  { instrument: 'LSM', devices: range('LSM', 4) },
+  { instrument: 'HDD', devices: range('HDD', 8) },
+];
 
 export const arrangerLabel = (arranger: { variant: string; version: number }) =>
   `${arranger.variant} v${arranger.version}`;

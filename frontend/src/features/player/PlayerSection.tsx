@@ -4,8 +4,9 @@ import { controlStyle, sectionStyle } from '../../shared/ui/styles';
 import { useConnectionStore } from '../connection/connection.store';
 import { loadSong, playerCommand, remapSong, type PlayerCommand } from './player.api';
 import { usePlayerStore } from './player.store';
+import { DevicePicker } from './DevicePicker';
 import {
-  arrangerLabel, describeFault, formatTime, noteName, omissionLabels, parseDevices, playerStateLabels, ruleLabels,
+  arrangerLabel, describeFault, formatTime, noteName, omissionLabels, playerStateLabels, ruleLabels,
   type PlayerSong,
 } from './player.types';
 
@@ -14,8 +15,8 @@ import {
 // its own clock. The state below comes from PLR INFO over the WebSocket.
 export function PlayerSection({ busy }: { busy: boolean }) {
   const [song, setSong] = useState<PlayerSong | null>(null);
-  // Device text per track the user edited; other tracks keep the arranger's choice.
-  const [edits, setEdits] = useState<Record<number, string>>({});
+  // Devices per track the user changed; other tracks keep the arranger's choice.
+  const [edits, setEdits] = useState<Record<number, string[]>>({});
   const load = useMutation({
     mutationFn: loadSong,
     retry: false,
@@ -28,6 +29,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   const command = useMutation({ mutationFn: playerCommand, retry: false });
   const error = load.error ?? remap.error ?? command.error;
   const omitted = song ? Object.entries(song.summary.omitted) : [];
+  const devicesOf = (track: PlayerSong['tracks'][number]) => edits[track.index] ?? track.devices;
   const live = socketState === 'ready' && connection?.connected === true && device !== null;
   const state = device?.state ?? 'empty';
   // The song holds the instruments from PLAY until it is over and its drives are parked.
@@ -60,18 +62,22 @@ export function PlayerSection({ busy }: { busy: boolean }) {
                 <td>{track.channel}{track.drums ? ' (perkusja)' : ''}</td>
                 <td>{track.note_count}</td>
                 <td>{noteName(track.lowest_key)}–{noteName(track.highest_key)}</td>
-                <td><input className={controlStyle + ' w-[160px]'} aria-label={`Urządzenia ${track.name}`}
-                  value={edits[track.index] ?? track.devices.join(' + ')}
-                  placeholder="-"
-                  onChange={(event) => setEdits((current) => ({ ...current, [track.index]: event.target.value }))} /></td>
+                <td><DevicePicker trackName={track.name} drums={track.drums} devices={devicesOf(track)}
+                  usedBy={new Map(song.tracks.filter((other) => other.index !== track.index)
+                    .flatMap((other) => devicesOf(other).map((device) => [device, other.name] as const)))}
+                  blocked={new Set(Object.entries(edits).filter(([index]) => Number(index) !== track.index)
+                    .flatMap(([, devices]) => devices))}
+                  onChange={(devices) => setEdits((current) => ({ ...current, [track.index]: devices }))} /></td>
                 <td>{track.rule ? ruleLabels[track.rule] ?? track.rule : track.note_count > 0 ? 'brak wolnego urządzenia' : '–'}</td>
               </tr>
             ))}</tbody>
           </table>
-          <p>Wpisz np. „FDD 3” albo „LSM 1 + HDD 4”; „-” pomija ścieżkę. Jedno urządzenie gra jedną ścieżkę.</p>
+          <p>Wybierz urządzenie z listy; „+” dodaje kolejne urządzenie, które gra tę samą ścieżkę, „×” je usuwa,
+            „pomiń ścieżkę” ją wyłącza. Jedno urządzenie gra jedną ścieżkę; urządzenie zajęte przez ścieżkę
+            przypisaną automatycznie można wziąć, a ona dostanie inne wolne.</p>
           <button className={controlStyle} disabled={remap.isPending || Object.keys(edits).length === 0}
             onClick={() => remap.mutate(Object.entries(edits)
-              .map(([track, text]) => ({ track: Number(track), devices: parseDevices(text) })))}>
+              .map(([track, devices]) => ({ track: Number(track), devices })))}>
             Zastosuj przypisanie
           </button>
           <button className={controlStyle} disabled={remap.isPending}
