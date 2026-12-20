@@ -157,6 +157,113 @@ void directions() {
     assert(engine.frame() == (bit(0, 4) | bit(0, 2) | bit(0, 3)));
 }
 
+// A free arm (no rubber) modelled as a mass with no friction: a push accelerates
+// it by +1, a pull by -1, in arbitrary units per microsecond.
+struct Motion {
+    double speed = 0, place = 0, lowest = 0, highest = 0, landing_speed = 0;
+    int pushes = 0, pulls = 0;
+    int64_t first_push = 0, later_push = 0;
+};
+Motion shake(hdd::Engine &engine, int drive, int64_t until) {
+    Motion m;
+    int64_t at = 0, since = 0;
+    Coil coil = engine.drives[drive - 1].coil;
+    while (engine.next_step() <= until) {
+        const int64_t now = engine.next_step();
+        const double dt = double(now - at), force = coil == Coil::push ? 1 : coil == Coil::pull ? -1 : 0;
+        m.place += m.speed * dt + force * dt * dt / 2;
+        m.speed += force * dt;
+        if (m.place < m.lowest) m.lowest = m.place;
+        if (m.place > m.highest) m.highest = m.place;
+        engine.tick(now, 0);
+        const Coil next = engine.drives[drive - 1].coil;
+        // The brake shorts the coil; the model takes it as stopping the arm.
+        if (next == Coil::brake && coil != Coil::brake) {
+            m.landing_speed = m.speed;
+            m.speed = 0;
+        }
+        if ((coil == Coil::push || coil == Coil::pull) && next == Coil::coast) {
+            if (m.pushes + m.pulls == 1)
+                m.first_push = now - since;
+            else if (!m.later_push)
+                m.later_push = now - since;
+        }
+        if (next != coil && (next == Coil::push || next == Coil::pull)) {
+            ++(next == Coil::push ? m.pushes : m.pulls);
+            since = now;
+            // Pushes and pulls take turns.
+            assert(next == Coil::push ? m.pushes == m.pulls + 1 : m.pushes == m.pulls);
+        }
+        coil = next;
+        at = now;
+    }
+    return m;
+}
+
+void free_arms() {
+    hdd::Engine engine;
+    engine.free = 0x08; // HDD 4 (slot 1, bridge B) has no rubber
+    const uint16_t pattern[hdd::count] = {0, 0, 0, 0x8000};
+    assert(engine.hit(0x08, 0, 0) == Result::free && engine.hit(0x09, 0, 0) == Result::free);
+    assert(engine.start_beat(120, 1, pattern, 0, 0) == Result::free);
+    assert(engine.hit(0x01, 0, 0) == Result::ok); // a rubber drive still hits
+    engine = hdd::Engine{};
+    engine.free = 0x08;
+
+    // 100 Hz: a push or pull every 5 ms, each at most a quarter period (2.5 ms),
+    // the first one half as long.
+    assert(engine.play(0x08, 100000, 1000, 0, 0) == Result::ok);
+    engine.tick(hdd::wake_us, 0);
+    assert(engine.frame() == (bit(1, 4) | bit(1, 2)));
+    engine.tick(hdd::wake_us + 1250, 0);
+    assert(engine.frame() == bit(1, 4));
+    engine.tick(hdd::wake_us + 5000, 0);
+    assert(engine.frame() == (bit(1, 4) | bit(1, 3))); // pull: the bridge in reverse
+    engine = hdd::Engine{};
+    engine.free = 0x08;
+    assert(engine.play(0x08, 100000, 1000, 0, 0) == Result::ok);
+    Motion m = shake(engine, 4, 2000000);
+    assert(m.first_push == 1250 && m.later_push == 2500);
+    assert(m.pushes + m.pulls > 150 && engine.drives[3].phase == Phase::stopped);
+    // The arm keeps swinging between where it started and one side instead of
+    // creeping towards an end: its speed swings between +1250 and -1250, so it
+    // never gets further than 1250 x 5000, however long the tone lasts. Without
+    // the half first push it would move 2500 x 5000 further every period.
+    const double one_swing = 1250.0 * 5000;
+    assert(m.lowest > -0.01 * one_swing && m.highest < 1.01 * one_swing && m.highest > 0.9 * one_swing);
+    // The fade leaves little speed for the brake: about half the shortest push.
+    assert(m.landing_speed > -250 && m.landing_speed < 250);
+
+    // HDD TONE shortens the pushes; a running tone keeps its value.
+    engine = hdd::Engine{};
+    engine.free = 0x08;
+    const unsigned tone[hdd::count] = {5000, 5000, 5000, 1000, 5000, 5000, 5000, 5000};
+    assert(engine.set_tone(tone) == Result::ok);
+    const unsigned low[hdd::count] = {399, 5000, 5000, 1000, 5000, 5000, 5000, 5000};
+    assert(engine.set_tone(low) == Result::invalid && engine.tone_us[0] == 5000);
+    assert(engine.play(0x08, 100000, 1000, 0, 0) == Result::ok);
+    m = shake(engine, 4, 2000000);
+    assert(m.first_push == 500 && m.later_push == 1000);
+    // The first push never drops below 400 us.
+    engine = hdd::Engine{};
+    engine.free = 0x08;
+    const unsigned least[hdd::count] = {400, 400, 400, 400, 400, 400, 400, 400};
+    assert(engine.set_tone(least) == Result::ok && engine.play(0x08, 100000, 1000, 0, 0) == Result::ok);
+    m = shake(engine, 4, 2000000);
+    assert(m.first_push == 400 && m.later_push == 400);
+
+    // A free tone switches twice per period, so it counts twice in the load.
+    engine = hdd::Engine{};
+    engine.free = 0x08;
+    assert(engine.play(0x08, 200000, 1000, 0, 0) == Result::ok);
+    assert(engine.play(0x01, 150000, 1000, 0, 0) == Result::load);
+    assert(engine.play(0x01, 100000, 1000, 0, 0) == Result::ok);
+    engine = hdd::Engine{};
+    engine.free = 0x08;
+    assert(engine.play(0x08, 250001, 1000, 0, 0) == Result::load);
+    assert(engine.play(0x09, 150000, 1000, 0, 0) == Result::ok); // 150 + 2 x 150
+}
+
 void beats() {
     hdd::Engine engine;
     uint16_t pattern[hdd::count] = {0x8888, 0x0808};
@@ -240,6 +347,7 @@ int main() {
     tones();
     hits();
     directions();
+    free_arms();
     beats();
     wake_blanking();
     std::puts("hdd engine ok");

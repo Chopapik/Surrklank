@@ -217,6 +217,7 @@ Result from(hdd::Result result) {
     case hdd::Result::busy: return Result::busy;
     case hdd::Result::load: return Result::load;
     case hdd::Result::fault: return Result::fault;
+    case hdd::Result::free: return Result::free;
     default: return Result::invalid;
     }
 }
@@ -226,6 +227,7 @@ esp_err_t instruments::init() {
     boot_number = esp_random();
     drive_settings::load(fdd_engine.select);
     hdd_engine.reversed = drive_settings::load_hdd_reversed();
+    hdd_engine.free = drive_settings::load_hdd_free();
     lsm_coil_drive = drive_settings::load_lsm_drive();
     if (xTaskCreate(report_worker, "fdd_reports", 4096, nullptr, 5, &reporting_task) != pdPASS)
         return ESP_ERR_NO_MEM;
@@ -312,6 +314,23 @@ Result instruments::set_hdd_direction(int drive, bool reversed) {
         return Result::storage;
     hdd_engine.reversed = mask;
     return Result::ok;
+}
+Result instruments::set_hdd_free(int drive, bool free) {
+    if (drive < 1 || drive > hdd::count)
+        return Result::invalid;
+    motion::Guard guard;
+    const hdd::Mask bit = hdd::Mask(1u << (drive - 1));
+    const hdd::Mask mask = hdd::Mask(free ? hdd_engine.free | bit : hdd_engine.free & ~bit);
+    if (any_active())
+        return Result::active;
+    if (drive_settings::store_hdd_free(mask) != ESP_OK)
+        return Result::storage;
+    hdd_engine.free = mask;
+    return Result::ok;
+}
+Result instruments::set_hdd_tone(const unsigned (&us)[hdd::count]) {
+    motion::Guard guard;
+    return from(hdd_engine.set_tone(us));
 }
 void instruments::hdd_stop(int drive) {
     motion::Guard guard;
@@ -473,6 +492,7 @@ instruments::HddSnapshot instruments::hdd_snapshot() {
         snapshot.push_ms[i] = hdd_engine.push_ms[i];
     }
     snapshot.reversed = hdd_engine.reversed;
+    snapshot.free = hdd_engine.free;
     snapshot.beat = hdd_engine.beat;
     return snapshot;
 }

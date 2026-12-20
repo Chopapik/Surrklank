@@ -6,8 +6,13 @@ int64_t step_time(const Beat &beat, uint32_t step) {
     // Absolute sixteenth-note grid, so rounding never accumulates.
     return beat.started + int64_t(step) * 15000000 / beat.bpm;
 }
+// A free drive pushes every half period, so its pushes are half as long.
+int64_t tone_step(const Drive &drive) {
+    return drive.free ? drive.period / 2 : drive.period;
+}
 int64_t tone_push(const Drive &drive, int64_t now) {
-    int64_t push = drive.period / 2 < max_tone_push_us ? drive.period / 2 : max_tone_push_us;
+    const int64_t step = tone_step(drive);
+    int64_t push = step / 2 < drive.tone_us ? step / 2 : drive.tone_us;
     const int64_t left = drive.end - now;
     if (left < drive.fade)
         push = push * left / drive.fade;
@@ -41,18 +46,30 @@ Result Engine::set_push(const unsigned (&ms)[count]) {
         push_ms[i] = uint16_t(ms[i]);
     return Result::ok;
 }
+Result Engine::set_tone(const unsigned (&us)[count]) {
+    for (int i = 0; i < count; ++i)
+        if (us[i] < min_tone_push_us || us[i] > max_tone_push_us)
+            return Result::invalid;
+    for (int i = 0; i < count; ++i)
+        tone_us[i] = uint16_t(us[i]);
+    return Result::ok;
+}
 Result Engine::play(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int faults, int64_t now) {
     if (!selected || rate_mhz < min_rate_mhz || rate_mhz > max_rate_mhz || duration_ms < 1 ||
         duration_ms > max_tone_ms)
         return Result::invalid;
     if (faults < 0 || (faulted(faults) & selected))
         return Result::fault;
-    uint32_t load = rate_mhz;
+    // A free drive changes its coil twice per period, so it counts twice; drives
+    // started together with the same kind of tone share their edges.
+    uint32_t load = 0;
+    bool rubber_new = false, free_new = false;
     for (int i = 0; i < count; ++i) {
         const auto &drive = drives[i];
         if (selected & (1u << i)) {
             if (drive.phase == Phase::beat || drive.phase == Phase::hit)
                 return Result::busy;
+            (free & (1u << i) ? free_new : rubber_new) = true;
             continue;
         }
         if (!in_tone(drive))
@@ -60,10 +77,11 @@ Result Engine::play(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int 
         bool counted = false;
         for (int k = 0; k < i; ++k)
             counted |= !(selected & (1u << k)) && in_tone(drives[k]) && drives[k].started == drive.started &&
-                       drives[k].rate == drive.rate;
+                       drives[k].rate == drive.rate && drives[k].free == drive.free;
         if (!counted)
-            load += drive.rate;
+            load += drive.free ? 2 * drive.rate : drive.rate;
     }
+    load += (rubber_new ? rate_mhz : 0) + (free_new ? 2 * rate_mhz : 0);
     if (load > max_load_mhz)
         return Result::load;
     for (int i = 0; i < count; ++i) {
@@ -77,6 +95,8 @@ Result Engine::play(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int 
         drive.started = now;
         drive.woke = drives[i].coil == Coil::off ? now : drives[i].woke;
         drive.period = 1000000000LL / rate_mhz;
+        drive.free = free >> i & 1;
+        drive.tone_us = tone_us[i];
         drive.due = now + wake_us;
         drive.end = now + int64_t(duration_ms) * 1000;
         const int64_t half = int64_t(duration_ms) * 500;
@@ -90,6 +110,8 @@ Result Engine::hit(Mask selected, int faults, int64_t now, unsigned tenths) {
         return Result::invalid;
     if (faults < 0 || (faulted(faults) & selected))
         return Result::fault;
+    if (free & selected)
+        return Result::free;
     for (int i = 0; i < count; ++i) {
         const auto &drive = drives[i];
         if ((selected & (1u << i)) &&
@@ -117,6 +139,8 @@ Result Engine::start_beat(uint32_t bpm, uint32_t bars, const uint16_t (&pattern)
         return Result::invalid;
     if (faults < 0 || (faulted(faults) & selected))
         return Result::fault;
+    if (free & selected)
+        return Result::free;
     for (int i = 0; i < count; ++i)
         if ((selected & (1u << i)) && (in_tone(drives[i]) || drives[i].phase == Phase::hit))
             return Result::busy;
@@ -249,16 +273,22 @@ void Engine::tick_tone(Drive &drive, int64_t now) {
         drive.due = now + brake_us;
         drive.end = never;
     } else if (now >= drive.due) {
-        if (drive.coil == Coil::push) {
+        if (drive.coil == Coil::push || drive.coil == Coil::pull) {
             drive.coil = Coil::coast;
             drive.due = drive.cycle;
         } else {
             // Late work starts a fresh period instead of a catch-up burst.
-            drive.cycle = drive.due + drive.period;
-            const int64_t push = tone_push(drive, now);
+            const int64_t step = tone_step(drive);
+            drive.cycle = drive.due + step;
+            int64_t push = tone_push(drive, now);
+            // A free arm gets half a first push, so its speed swings evenly around
+            // zero and it shakes in place instead of creeping towards one end.
+            if (drive.free && drive.pushes == 0)
+                push = push / 2 < min_tone_push_us ? min_tone_push_us : push / 2;
             if (drive.cycle <= now + push)
-                drive.cycle = now + drive.period;
-            drive.coil = Coil::push;
+                drive.cycle = now + step;
+            drive.coil = drive.free && drive.pushes % 2 ? Coil::pull : Coil::push;
+            ++drive.pushes;
             drive.due = now + push;
         }
     }
@@ -303,9 +333,10 @@ actuator::Frame Engine::frame() const {
             continue;
         const int slot = actuator::hdd_slot[i], in = (i % 2) * 2, back = reversed >> i & 1;
         bits |= actuator::Frame::bit(actuator::bit(slot, 4));
-        if (drives[i].coil == Coil::push || drives[i].coil == Coil::brake)
+        const Coil coil = drives[i].coil;
+        if (coil == Coil::push || coil == Coil::brake)
             bits |= actuator::Frame::bit(actuator::bit(slot, in + back));
-        if (drives[i].coil == Coil::brake)
+        if (coil == Coil::pull || coil == Coil::brake)
             bits |= actuator::Frame::bit(actuator::bit(slot, in + 1 - back));
     }
     return bits;
@@ -328,6 +359,7 @@ const char *reply(Result result) {
     case Result::busy: return "ERR HDD BUSY";
     case Result::load: return "ERR HDD LOAD";
     case Result::fault: return "ERR HDD FAULT";
+    case Result::free: return "ERR HDD FREE";
     default: return "ERR HDD INVALID";
     }
 }

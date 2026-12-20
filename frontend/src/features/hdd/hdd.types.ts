@@ -10,6 +10,8 @@ export const hddSnapshotSchema = z.object({
   // Bit mask, bit 0 = HDD 1. An app process older than this page omits it; without
   // the default the whole state message would be rejected and the page would stay blank.
   reversed: z.number().optional().default(0),
+  // Drives without a rubber band, same bit order; older firmware omits it.
+  free: z.number().optional().default(0),
   beat: z.object({ active: z.boolean(), bpm: z.number(), bars: z.number(), step: z.number() }),
 });
 export type HddSnapshot = z.infer<typeof hddSnapshotSchema>;
@@ -19,6 +21,8 @@ export const stepsPerBar = 16;
 
 export const isReversed = (snapshot: HddSnapshot | null, drive: number) =>
   ((snapshot?.reversed ?? 0) >> (drive - 1) & 1) === 1;
+export const isFree = (snapshot: HddSnapshot | null, drive: number) =>
+  ((snapshot?.free ?? 0) >> (drive - 1) & 1) === 1;
 export const isActive = (snapshot: HddSnapshot | null) =>
   snapshot?.state.some((state) => ['playing', 'landing', 'beat', 'hit'].includes(state)) ?? false;
 
@@ -42,7 +46,7 @@ export function describeBeat(snapshot: HddSnapshot | null) {
 }
 
 // Same bounds as the firmware (docs/FIRMWARE.md#hdd-laboratory).
-export const hddLimits = { hz: 500, toneMs: 60000, pushMs: 2000, bpm: 999, bars: 999 } as const;
+export const hddLimits = { hz: 500, toneMs: 60000, pushMs: 2000, minToneUs: 400, toneUs: 5000, bpm: 999, bars: 999 } as const;
 // The coil rests as long as it was pushed, so a hit this close to the last one is skipped;
 // an exact match is skipped too, because the push ends a few microseconds late.
 export const minHitGapMs = (pushMs: number) => pushMs * 2;

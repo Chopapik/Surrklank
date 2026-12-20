@@ -3,10 +3,12 @@
 #include <cstdint>
 
 // HDD Laboratory (docs/FIRMWARE.md#hdd-laboratory): voice coils of hard drives,
-// one DRV8833 bridge each (actuator::hdd_slot, side (n - 1) % 2). The coil only
-// pushes the arm away from its parking stop; a rubber band pulls it back. A tone
-// must land softly, a hit must slam into the stop. Platform independent so host
-// tests exercise the same code as the ESP32.
+// one DRV8833 bridge each (actuator::hdd_slot, side (n - 1) % 2). On a rubber
+// drive the coil only pushes the arm away from its parking stop and a rubber band
+// pulls it back; a tone must land softly, a hit must slam into the stop. A free
+// drive has no rubber: its tone pushes and pulls in turn around wherever the arm
+// rests, and it takes no hits. Platform independent so host tests exercise the
+// same code as the ESP32.
 namespace hdd {
 constexpr int count = actuator::hdd_count;
 constexpr uint32_t min_rate_mhz = 1000, max_rate_mhz = 500000;
@@ -16,6 +18,9 @@ constexpr unsigned min_strength = 1, max_strength = 10;
 // Coil heat limits: the DRV8833 modules have no current limit and the coil
 // resistance is not measured. A tone pushes for at most half a period and 5 ms.
 constexpr int64_t max_tone_push_us = 5000;
+// Tone push per drive (HDD TONE): shorter pushes swing the arm less and play
+// quieter. Shorter than 400 us would be lost in the frame write time.
+constexpr int64_t min_tone_push_us = 400;
 // Pushes are wide open for bench tests (user decision); the longest equals the
 // service-mode bridge limit, so one command cannot leave a coil on for good.
 constexpr uint32_t min_push_ms = 1, max_push_ms = 2000, default_push_ms = 10;
@@ -30,15 +35,14 @@ constexpr int64_t wake_us = 1000;
 // Soft landing of a tone: pushes shrink over fade_us, then the bridge brakes
 // (shorted coil, no supply current) for brake_us while the rubber parks the arm.
 constexpr int64_t fade_us = 200000, brake_us = 300000;
-// Shorter pushes would be lost in the frame write time.
-constexpr int64_t min_tone_push_us = 400;
 constexpr int64_t never = INT64_MAX;
 // Bit set of drives: bit i = HDD i + 1.
 using Mask = uint8_t;
 
 enum class Phase : uint8_t { idle, playing, landing, beat, hit, stopped, fault, power_lost };
-enum class Result : uint8_t { ok, invalid, busy, load, fault };
-enum class Coil : uint8_t { off, coast, push, brake };
+enum class Result : uint8_t { ok, invalid, busy, load, fault, free };
+// pull: a free drive's tone drives the bridge the other way round.
+enum class Coil : uint8_t { off, coast, push, pull, brake };
 
 struct Drive {
     Phase phase = Phase::idle;
@@ -54,6 +58,10 @@ struct Drive {
     int64_t woke = 0;
     // Push of the current hit when hit() was given a strength; 0 = push_ms.
     int64_t push_us = 0;
+    // Tone settings taken at the start: no rubber, longest push, pushes so far.
+    bool free = false;
+    int64_t tone_us = max_tone_push_us;
+    uint32_t pushes = 0;
 };
 struct Beat {
     bool active = false;
@@ -71,9 +79,17 @@ class Engine {
     // Bit i: HDD i + 1 pushes with the bridge in reverse, for a coil wired the
     // other way round. Change it only while no drive is active.
     Mask reversed = 0;
+    // Bit i: HDD i + 1 has no rubber (two-way tone, no hits). Change it only
+    // while no drive is active.
+    Mask free = 0;
+    uint16_t tone_us[count] = {max_tone_push_us, max_tone_push_us, max_tone_push_us, max_tone_push_us,
+                               max_tone_push_us, max_tone_push_us, max_tone_push_us, max_tone_push_us};
     bool active() const;
     // Hit strength per drive: push time, not a measured distance.
     Result set_push(const unsigned (&ms)[count]);
+    // Longest tone push per drive, min_tone_push_us-max_tone_push_us; a running
+    // tone keeps the value it started with.
+    Result set_tone(const unsigned (&us)[count]);
     // Every start is accepted or refused as a whole. `faults`: bit k = slot k.
     Result play(Mask drives, uint32_t rate_mhz, uint32_t duration_ms, int faults, int64_t now);
     // tenths: strength 1-10 of the drive's push time (music player velocity); a

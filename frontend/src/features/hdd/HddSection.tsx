@@ -2,17 +2,18 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { controlStyle, sectionStyle } from '../../shared/ui/styles';
 import { useConnectionStore } from '../connection/connection.store';
-import { hitHdd, playHdd, setHddDirection, startHddBeat, stopHdd } from './hdd.api';
+import { hitHdd, playHdd, setHddArm, setHddDirection, startHddBeat, stopHdd } from './hdd.api';
 import { useHddStore } from './hdd.store';
 import {
-  beatPresets, defaultPattern, describeBeat, describeDrive, emptyPattern, hddDrives, hddLimits, isActive, isReversed,
+  beatPresets, defaultPattern, describeBeat, describeDrive, emptyPattern, hddDrives, hddLimits, isActive, isFree, isReversed,
   presetPattern, skipsHits, stepsPerBar, toggleStep,
 } from './hdd.types';
 
 const inRange = (value: number, low: number, high: number) => Number.isInteger(value) && value >= low && value <= high;
 
 // HDD Laboratory (docs/FIRMWARE.md#hdd-laboratory): voice coils on actuator modules
-// 1-2. Tones land softly; hits and beats let the rubber slam the arm.
+// 1-2. Tones land softly; hits and beats let the rubber slam the arm. A drive without
+// a rubber plays two-way tones only.
 export function HddSection({ busy }: { busy: boolean }) {
   const connection = useConnectionStore((state) => state.connection);
   const socketState = useConnectionStore((state) => state.socketState);
@@ -21,6 +22,7 @@ export function HddSection({ busy }: { busy: boolean }) {
   const [frequency, setFrequency] = useState(110);
   const [duration, setDuration] = useState(2000);
   const [pushMs, setPushMs] = useState<number[]>(hddDrives.map(() => 10));
+  const [toneUs, setToneUs] = useState<number[]>(hddDrives.map(() => hddLimits.toneUs));
   const [bpm, setBpm] = useState(120);
   const [bars, setBars] = useState(4);
   const [pattern, setPattern] = useState(defaultPattern);
@@ -30,10 +32,13 @@ export function HddSection({ busy }: { busy: boolean }) {
   const service = connection?.service === true;
   const startable = live && !busy && !service && !command.isPending;
   const validTone = selected.length > 0 && frequency >= 1 && frequency <= hddLimits.hz &&
-    inRange(duration, 1, hddLimits.toneMs);
+    inRange(duration, 1, hddLimits.toneMs) && toneUs.every((us) => inRange(us, hddLimits.minToneUs, hddLimits.toneUs));
+  const settingsLocked = !live || busy || command.isPending || isActive(snapshot);
+  // A drive without a rubber takes no hits: nothing would bring its arm back.
+  const freeInBeat = hddDrives.filter((drive) => isFree(snapshot, drive) && pattern[drive - 1].includes('x'));
   const validPush = pushMs.every((ms) => inRange(ms, 1, hddLimits.pushMs));
   const validBeat = validPush && inRange(bpm, 1, hddLimits.bpm) && inRange(bars, 1, hddLimits.bars) &&
-    pattern.some((steps) => steps.includes('x'));
+    pattern.some((steps) => steps.includes('x')) && freeInBeat.length === 0;
   // Only a note: long hits are allowed, but the ESP32 skips those the coil has no rest for.
   const skipping = validBeat ? hddDrives.filter((drive) => skipsHits(pattern[drive - 1], pushMs[drive - 1], bpm)) : [];
   const beat = describeBeat(snapshot);
@@ -43,9 +48,12 @@ export function HddSection({ busy }: { busy: boolean }) {
       <h2 className="text-[20px]">Laboratorium HDD</h2>
       <p>Cewki głowic dysków, HDD 1–8 = moduły aktuatorów 1 i 2, gniazda M1–M2. Cewka wypycha ramię, gumka ściąga je
         do parkowania. Ton kończy się miękkim parkowaniem, uderzenie puszcza ramię, żeby stuknęło.</p>
+      <p>Dysk bez gumki: ramię stoi tam, gdzie je ustawisz ręcznie (najlepiej na środku talerza), a ton pcha i ciągnie
+        je na zmianę, więc drga w miejscu i nie uderza w końce. Taki dysk gra tylko tony, bez uderzeń i rytmu.</p>
       {!live && <p>Połącz firmware obsługujące HDD.</p>}
       <table className="w-full text-left">
-        <thead><tr><th>Wybór</th><th>Siła [ms]</th><th>Kierunek cewki</th><th>Stan</th><th></th></tr></thead>
+        <thead><tr><th>Wybór</th><th>Siła [ms]</th><th>Moc tonu [µs]</th><th>Gumka</th><th>Kierunek cewki</th><th>Stan</th>
+          <th></th></tr></thead>
         <tbody>{hddDrives.map((drive) => (
           <tr key={drive}>
             <td><label><input type="checkbox" checked={selected.includes(drive)}
@@ -54,9 +62,22 @@ export function HddSection({ busy }: { busy: boolean }) {
             <td><input className={controlStyle + ' w-[80px]'} aria-label={`Siła HDD ${drive}`} type="number" min="1"
               max={hddLimits.pushMs} value={pushMs[drive - 1]} onChange={(event) => setPushMs((current) => current.map(
                 (ms, index) => index === drive - 1 ? Number(event.target.value) : ms))} /></td>
+            <td><input className={controlStyle + ' w-[80px]'} aria-label={`Moc tonu HDD ${drive}`} type="number"
+              min={hddLimits.minToneUs} max={hddLimits.toneUs} step="100" value={toneUs[drive - 1]}
+              onChange={(event) => setToneUs((current) => current.map(
+                (us, index) => index === drive - 1 ? Number(event.target.value) : us))} /></td>
+            <td><select className={controlStyle} aria-label={`Gumka HDD ${drive}`}
+              value={isFree(snapshot, drive) ? 'free' : 'rubber'} disabled={settingsLocked}
+              onChange={(event) => {
+                const free = event.target.value === 'free';
+                command.mutate(() => setHddArm(drive, free));
+              }}>
+              <option value="rubber">Z gumką</option>
+              <option value="free">Bez gumki</option>
+            </select></td>
             <td><select className={controlStyle} aria-label={`Kierunek HDD ${drive}`}
               value={isReversed(snapshot, drive) ? 'reversed' : 'normal'}
-              disabled={!live || busy || command.isPending || isActive(snapshot)}
+              disabled={settingsLocked}
               onChange={(event) => {
                 const reversed = event.target.value === 'reversed';
                 command.mutate(() => setHddDirection(drive, reversed));
@@ -66,7 +87,7 @@ export function HddSection({ busy }: { busy: boolean }) {
             </select></td>
             <td>{describeDrive(snapshot, drive)}</td>
             <td>
-              <button className={controlStyle} disabled={!startable || !validPush}
+              <button className={controlStyle} disabled={!startable || !validPush || isFree(snapshot, drive)}
                 onClick={() => command.mutate(() => hitHdd([drive], pushMs))}>Uderz HDD {drive}</button>
               <button className={controlStyle} disabled={!live || busy}
                 onClick={() => command.mutate(() => stopHdd(drive))}>Stop HDD {drive}</button>
@@ -76,8 +97,10 @@ export function HddSection({ busy }: { busy: boolean }) {
       </table>
       <p>Siła to czas wypychania ramienia, 1–2000 ms: dłużej = dalej i głośniej. Działa dla uderzeń i rytmu, nie
         dla tonu. Długie wypychanie grzeje cewkę; po nim cewka odpoczywa tyle samo czasu.</p>
-      <p>Jeśli przy uderzeniu ramię dociska się do parkowania, zamiast odskoczyć, zmień kierunek cewki. Kierunek jest
-        zapisywany w ESP32 i niedostępny, gdy cokolwiek gra.</p>
+      <p>Moc tonu to najdłuższe wypchnięcie w tonie, 400–5000 µs: mniej = mniejsze drgania i ciszej. Zmniejsz ją, jeśli
+        ramię bez gumki przy niskich nutach dochodzi do końca talerza.</p>
+      <p>Jeśli przy uderzeniu ramię dociska się do parkowania, zamiast odskoczyć, zmień kierunek cewki. Kierunek i gumka
+        są zapisywane w ESP32 i niedostępne, gdy cokolwiek gra.</p>
       <button className={controlStyle} disabled={!live || busy} onClick={() => command.mutate(() => stopHdd())}>
         Stop wszystkie HDD
       </button>
@@ -90,7 +113,7 @@ export function HddSection({ busy }: { busy: boolean }) {
         max={hddLimits.toneMs} value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></label>
       <div>
         <button className={controlStyle} disabled={!startable || !validTone}
-          onClick={() => command.mutate(() => playHdd({ drives: selected, frequencyHz: frequency, durationMs: duration }))}>
+          onClick={() => command.mutate(() => playHdd({ drives: selected, frequencyHz: frequency, durationMs: duration, toneUs }))}>
           Uruchom zaznaczone HDD
         </button>
       </div>
@@ -127,6 +150,7 @@ export function HddSection({ busy }: { busy: boolean }) {
           onClick={() => command.mutate(() => startHddBeat({ bpm, bars, pattern, pushMs }))}>Uruchom rytm HDD</button>
         <button className={controlStyle} onClick={() => setPattern(emptyPattern())}>Wyczyść rytm</button>
       </div>
+      {freeInBeat.length > 0 && <p>HDD {freeInBeat.join(', ')} nie ma gumki, więc nie gra w rytmie. Usuń jego kroki.</p>}
       {skipping.length > 0 && <p>Przy {bpm} BPM siła jest dłuższa niż przerwa, więc część uderzeń wypadnie:
         HDD {skipping.join(', ')}.</p>}
       {beat && <p>{beat}</p>}

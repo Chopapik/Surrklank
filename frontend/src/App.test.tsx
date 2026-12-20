@@ -331,7 +331,7 @@ describe('Surrklank interface', () => {
     const hdd: HddSnapshot = {
       state: ['playing', 'landing', 'beat', 'fault', 'idle', 'idle', 'idle', 'idle'],
       frequency_hz: [110, ...zeros.slice(1)], duration_ms: [2000, ...zeros.slice(1)], elapsed_ms: [500, ...zeros.slice(1)],
-      push_ms: Array(8).fill(10), reversed: 2, beat: { active: true, bpm: 120, bars: 4, step: 17 },
+      push_ms: Array(8).fill(10), reversed: 2, free: 0, beat: { active: true, bpm: 120, bars: 4, step: 17 },
     };
     act(() => socket.receive(connected, idleFirmware, null, null, hdd));
     expect(screen.getByText('Gra · 110 Hz · 500/2000 ms')).toBeTruthy();
@@ -353,7 +353,26 @@ describe('Surrklank interface', () => {
     expect(button('Uruchom zaznaczone HDD').disabled).toBe(true); // nothing selected
     fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 5' }));
     fireEvent.click(button('Uruchom zaznaczone HDD'));
-    await posted('/api/hdd/play', { drives: [5], frequency_hz: 110, duration_ms: 2000 });
+    await posted('/api/hdd/play', { drives: [5], frequency_hz: 110, duration_ms: 2000, tone_us: Array(8).fill(5000) });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Moc tonu HDD 5' }), { target: { value: '1500' } });
+    fireEvent.click(button('Uruchom zaznaczone HDD'));
+    await posted('/api/hdd/play', { drives: [5], frequency_hz: 110, duration_ms: 2000,
+      tone_us: [5000, 5000, 5000, 5000, 1500, 5000, 5000, 5000] });
+
+    // A drive without a rubber (stored on the ESP32) takes no hits and no beat steps.
+    const arm = (drive: number) => screen.getByRole('combobox', { name: `Gumka HDD ${drive}` }) as HTMLSelectElement;
+    expect(arm(4).value).toBe('rubber');
+    fireEvent.change(arm(4), { target: { value: 'free' } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/hdd/arm' &&
+      init?.method === 'PUT' && init.body === JSON.stringify({ drive: 4, free: true }))).toBe(true));
+    act(() => socket.receive(connected, idleFirmware, null, null, { ...hdd, state: Array(8).fill('stopped'), free: 8 }));
+    expect(arm(4).value).toBe('free');
+    await waitFor(() => expect(button('Uderz HDD 3').disabled).toBe(false));
+    expect(button('Uderz HDD 4').disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 4 krok 1' }));
+    expect(screen.getByText(/nie ma gumki, więc nie gra w rytmie/).textContent).toContain('HDD 4');
+    expect(button('Uruchom rytm HDD').disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 4 krok 1' }));
 
     const push = [10, 10, 10, 10, 10, 20, 10, 10];
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Siła HDD 6' }), { target: { value: '20' } });

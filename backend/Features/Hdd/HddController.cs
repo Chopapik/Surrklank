@@ -13,9 +13,10 @@ public sealed class HddController(HddService hdd) : ControllerBase
     public Task<IActionResult> PlayAsync(HddPlayRequestDto request, CancellationToken cancellation) =>
         ValidDrives(request.Drives) &&
         request.FrequencyHz is >= HddService.MinFrequencyHz and <= HddService.MaxFrequencyHz &&
-        request.DurationMs is >= 1 and <= HddService.MaxDurationMs
-            ? RunAsync(() => hdd.PlayAsync(request.Drives, request.FrequencyHz, request.DurationMs, cancellation))
-            : Invalid("Choose HDD 1-8, 1-500 Hz and 1-60000 ms");
+        request.DurationMs is >= 1 and <= HddService.MaxDurationMs && ValidTone(request.ToneUs)
+            ? RunAsync(() => hdd.PlayAsync(request.Drives, request.FrequencyHz, request.DurationMs, request.ToneUs,
+                cancellation))
+            : Invalid("Choose HDD 1-8, 1-500 Hz, 1-60000 ms and, if given, eight tone pushes of 400-5000 us");
 
     [HttpPost("hit")]
     public Task<IActionResult> HitAsync(HddHitRequestDto request, CancellationToken cancellation) =>
@@ -42,6 +43,12 @@ public sealed class HddController(HddService hdd) : ControllerBase
             ? Invalid("Choose HDD 1-8")
             : RunAsync(() => hdd.SetDirectionAsync(request.Drive, request.Reversed, cancellation));
 
+    [HttpPut("arm")]
+    public Task<IActionResult> SetArmAsync(HddArmRequestDto request, CancellationToken cancellation) =>
+        request.Drive is < 1 or > HddService.DriveCount
+            ? Invalid("Choose HDD 1-8")
+            : RunAsync(() => hdd.SetArmAsync(request.Drive, request.Free, cancellation));
+
     [HttpPost("stop")]
     public Task<IActionResult> StopAsync(HddStopRequestDto request, CancellationToken cancellation) =>
         request.Drive is < 1 or > HddService.DriveCount
@@ -57,6 +64,9 @@ public sealed class HddController(HddService hdd) : ControllerBase
 
     private static bool ValidPush(IReadOnlyList<int>? pushMs) =>
         pushMs is { Count: HddService.DriveCount } && pushMs.All(ms => ms is >= 1 and <= HddService.MaxPushMs);
+
+    private static bool ValidTone(IReadOnlyList<int>? toneUs) => toneUs is null ||
+        toneUs.Count == HddService.DriveCount && toneUs.All(us => us is >= HddService.MinToneUs and <= HddService.MaxToneUs);
 
     private Task<IActionResult> Invalid(string message) => Task.FromResult<IActionResult>(BadRequest(new { message }));
 
