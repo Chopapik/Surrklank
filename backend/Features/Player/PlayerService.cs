@@ -44,7 +44,7 @@ public sealed class PlayerService(IArranger arranger)
         }
     }
 
-    private static PlayerSongDto Describe(Song song, PerformancePlan plan)
+    private PlayerSongDto Describe(Song song, PerformancePlan plan)
     {
         var assignments = plan.Assignments.ToDictionary(assignment => assignment.Track);
         var tracks = song.Tracks.Select(track =>
@@ -67,7 +67,7 @@ public sealed class PlayerService(IArranger arranger)
             plan.Omissions.GroupBy(omission => omission.Reason)
                 .ToDictionary(group => SnakeCase(group.Key.ToString()), group => group.Count()));
 
-        var ranges = ArrangerA.RangesHz.ToDictionary(range => range.Key.ToString().ToUpperInvariant(),
+        var ranges = arranger.RangesHz.ToDictionary(range => range.Key.ToString().ToUpperInvariant(),
             range => $"{range.Value.Min:0}-{range.Value.Max:0}");
         return new PlayerSongDto(song.Name, song.LengthS,
             new PlayerArrangerDto(plan.Arranger.Variant, plan.Arranger.Version), tracks, summary, ranges);
