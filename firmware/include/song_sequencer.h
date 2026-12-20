@@ -1,5 +1,7 @@
 #pragma once
 #include "fdd_engine.h"
+#include "hdd_engine.h"
+#include "lsm_engine.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -47,7 +49,8 @@ class Output {
     virtual void hdd_rest(int drive) = 0;
 };
 
-constexpr int fdd_slots = 12, lsm_slots = 4, hdd_slots = 8;
+// The engines' own counts, so a plan is checked against the drives that exist.
+constexpr int fdd_slots = fdd::count, lsm_slots = lsm::count, hdd_slots = hdd::count;
 constexpr int slots = fdd_slots + lsm_slots + hdd_slots;
 
 class Sequencer {

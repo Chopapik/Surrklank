@@ -593,6 +593,9 @@ arranges the MIDI file (docs/decisions/music-player.md); the FFF3 upload and the
   range, a hit on anything but HDD, a value outside the engines' limits (FDD and
   LSM 1–300 Hz, HDD 1–500 Hz, strength 1–10), a tone of 0 or over 60000 ms, or
   two notes at once on one device. A note may start exactly when the last ends.
+  The sequencer reads these limits and the device counts from the engine headers
+  (`fdd::max_rate_mhz`, `lsm::count`, `hdd::max_strength`, …), because a copy
+  would drift and refuse notes the engine could play.
 - Start: `song_play` passes the start gate as `player` and claims the ATX lock.
   Every FDD of the song homes once as one batch (`Engine::prepare_song`, the
   Laboratory preparation with its TRACK0 checks); when all are ready, `hold`

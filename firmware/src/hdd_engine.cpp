@@ -86,7 +86,7 @@ Result Engine::play(Mask selected, uint32_t rate_mhz, uint32_t duration_ms, int 
     return Result::ok;
 }
 Result Engine::hit(Mask selected, int faults, int64_t now, unsigned tenths) {
-    if (!selected || tenths < 1 || tenths > 10)
+    if (!selected || tenths < min_strength || tenths > max_strength)
         return Result::invalid;
     if (faults < 0 || (faulted(faults) & selected))
         return Result::fault;
@@ -101,7 +101,7 @@ Result Engine::hit(Mask selected, int faults, int64_t now, unsigned tenths) {
             if (drives[i].phase != Phase::beat)
                 drives[i].phase = Phase::hit;
             const int64_t push = int64_t(push_ms[i]) * 100 * tenths;
-            drives[i].push_us = tenths == 10 ? 0 : push < 1000 ? 1000 : push;
+            drives[i].push_us = tenths == max_strength ? 0 : push < 1000 ? 1000 : push;
             trigger(i, now);
         }
     return Result::ok;

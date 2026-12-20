@@ -70,8 +70,8 @@ bool fdd::Engine::begin(uint32_t batch, DriveMask devices, int64_t now) {
     return true;
 }
 bool fdd::Engine::configure(uint32_t batch, int device, uint32_t rate, uint32_t duration) {
-    if (batch != pending || device < 1 || device > count || !(mask & (1 << (device - 1))) || rate < 1000 ||
-        rate > 300000 || !duration || duration > 60000)
+    if (batch != pending || device < 1 || device > count || !(mask & (1 << (device - 1))) || rate < min_rate_mhz ||
+        rate > max_rate_mhz || !duration || duration > max_duration_ms)
         return false;
     auto &d = drives[device - 1];
     if (d.state.phase != Phase::staged || d.configured)
@@ -161,7 +161,7 @@ bool fdd::Engine::hold(uint32_t batch, int64_t now) {
     return true;
 }
 bool fdd::Engine::note(int device, uint32_t rate, int64_t now) {
-    if (device < 1 || device > count || rate < 1000 || rate > 300000)
+    if (device < 1 || device > count || rate < min_rate_mhz || rate > max_rate_mhz)
         return false;
     auto &d = drives[device - 1];
     if (!d.song || (d.state.phase != Phase::holding && d.state.phase != Phase::playing))

@@ -2,8 +2,6 @@
 
 namespace song {
 namespace {
-constexpr uint32_t max_tone_ms = 60000;
-
 bool valid_device(const Note &n) {
     switch (n.instrument) {
     case Instrument::fdd: return n.device >= 1 && n.device <= fdd_slots;
@@ -12,12 +10,25 @@ bool valid_device(const Note &n) {
     }
     return false;
 }
-// The engines' own limits: FDD and LSM 1-300 Hz, HDD 1-500 Hz.
+// The engines' own limits, read from their headers, because a copy here would
+// drift when an engine limit changes and refuse songs the engine could play.
 bool valid_value(const Note &n) {
     if (n.voice == Voice::hit)
-        return n.value >= 1 && n.value <= 10;
-    const uint32_t max = n.instrument == Instrument::hdd ? 500000 : 300000;
-    return n.value >= 1000 && n.value <= max;
+        return n.value >= hdd::min_strength && n.value <= hdd::max_strength;
+    switch (n.instrument) {
+    case Instrument::fdd: return n.value >= fdd::min_rate_mhz && n.value <= fdd::max_rate_mhz;
+    case Instrument::lsm: return n.value >= lsm::min_rate_mhz && n.value <= lsm::max_rate_mhz;
+    case Instrument::hdd: return n.value >= hdd::min_rate_mhz && n.value <= hdd::max_rate_mhz;
+    }
+    return false;
+}
+uint32_t max_tone_ms(const Note &n) {
+    switch (n.instrument) {
+    case Instrument::fdd: return fdd::max_duration_ms;
+    case Instrument::lsm: return lsm::max_duration_ms;
+    case Instrument::hdd: return hdd::max_tone_ms;
+    }
+    return 0;
 }
 } // namespace
 
@@ -51,7 +62,7 @@ Problem Sequencer::load(const Note *notes, size_t total) {
             return Problem::voice;
         if (!valid_value(n))
             return Problem::value;
-        if (n.voice == Voice::tone && (n.length_ms < 1 || n.length_ms > max_tone_ms))
+        if (n.voice == Voice::tone && (n.length_ms < 1 || n.length_ms > max_tone_ms(n)))
             return Problem::length;
         // One note at a time per device; a note may start exactly when the last ends.
         const int slot = slot_of(n);

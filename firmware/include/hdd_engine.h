@@ -11,6 +11,8 @@ namespace hdd {
 constexpr int count = actuator::hdd_count;
 constexpr uint32_t min_rate_mhz = 1000, max_rate_mhz = 500000;
 constexpr uint32_t max_tone_ms = 60000;
+// Hit strength: tenths of the drive's push time.
+constexpr unsigned min_strength = 1, max_strength = 10;
 // Coil heat limits: the DRV8833 modules have no current limit and the coil
 // resistance is not measured. A tone pushes for at most half a period and 5 ms.
 constexpr int64_t max_tone_push_us = 5000;

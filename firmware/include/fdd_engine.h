@@ -3,6 +3,9 @@
 
 namespace fdd {
 constexpr int count = 12; // three FDD modules
+// Tone limits (STEP pulses/s in mHz), checked here; the song sequencer reads them too.
+constexpr uint32_t min_rate_mhz = 1000, max_rate_mhz = 300000;
+constexpr uint32_t max_duration_ms = 60000;
 constexpr unsigned step_low_us = 30;
 
 // FDD module wiring (docs/WIRING.md): each module serves four drives with three
