@@ -32,15 +32,12 @@ The backend serializes native exchanges through a device reservation; see
 | `LSM STOP <1-4>`, `LSM STOPALL` | Put one/all LSM slots to sleep; `LSM OK` |
 | `LSM DRIVE`, `LSM DRIVE <WAVE\|FULL>` | Read (`LSM DRIVE WAVE`/`LSM DRIVE FULL`) or store and apply the [coil drive](FIRMWARE.md#lsm-laboratory) of every later LSM tone, also without a live bus; `LSM OK`, `ERR LSM ACTIVE` while any instrument is active, `ERR LSM STORAGE` when NVS fails, `ERR LSM INVALID` |
 | `LSM INFO` | JSON `{"lsm":[…]}`, four entries with `state` (idle, playing, stopped, error), `error` (none, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `steps` |
-| `HDD PLAY <mask> <mHz> <ms>` | Start one tone on [HDD](FIRMWARE.md#hdd-laboratory) coils together (bit 0 = HDD 1 … bit 7 = HDD 8, 1000–500000 mHz, 1–60000 ms) |
-| `HDD PUSH <ms>,…` | Hit strength of HDD 1–8: eight push times of 1–2000 ms, kept until restart |
-| `HDD TONE <us>,…` | Longest tone push of HDD 1–8: eight values of 400–5000 µs, kept until restart (5000 after it) and not reported by `HDD INFO`, because the reply has no room; the backend sends it before every `HDD PLAY` |
-| `HDD HIT <mask>` | One hit on each chosen drive; `ERR HDD FREE` if one has no rubber |
-| `HDD BEAT <bpm> <bars> <32 hex>` | Play a 16-step pattern: 1–999 BPM, 1–999 bars, four uppercase hex digits per drive, HDD 1 first, highest bit = step 1, `0000` = drive not used; `ERR HDD FREE` if a drive with steps has no rubber |
+| `HDD PUSH <ms>,…` | Hit strength of [HDD](FIRMWARE.md#hdd-laboratory) 1–8 (drums only, no tones): eight push times of 1–2000 ms, kept until restart |
+| `HDD HIT <mask>` | One hit on each chosen drive (bit 0 = HDD 1 … bit 7 = HDD 8) |
+| `HDD BEAT <bpm> <bars> <32 hex>` | Play a 16-step pattern: 1–999 BPM, 1–999 bars, four uppercase hex digits per drive, HDD 1 first, highest bit = step 1, `0000` = drive not used |
 | `HDD DIR <1-8> <FWD\|REV>` | Store and apply one drive's push direction, also without a live bus; `ERR HDD ACTIVE` while any instrument is active, `ERR HDD STORAGE` when NVS fails |
-| `HDD ARM <1-8> <RUBBER\|FREE>` | Store and apply whether one drive has a rubber band (`FREE`: two-way tone, no hits), same rules and errors as `HDD DIR` |
-| `HDD STOP <1-8>`, `HDD STOPALL` | Land a tone softly, end a hit or beat drive at once |
-| `HDD INFO` | JSON lists for HDD 1–8: `state` (idle, playing, landing, beat, hit, stopped, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `push_ms`; `reversed` and `free` (bit masks, bit 0 = HDD 1) and `beat` with `active`, `bpm`, `bars`, `step` (steps started) |
+| `HDD STOP <1-8>`, `HDD STOPALL` | End a hit or beat drive at once |
+| `HDD INFO` | JSON lists for HDD 1–8: `state` (idle, beat, hit, stopped, fault, power_lost), `push_ms`; `reversed` (bit mask, bit 0 = HDD 1) and `beat` with `active`, `bpm`, `bars`, `step` (steps started) |
 | `FDD SELECT <1-12> <DS0\|DS1\|DS2>` | Store and apply one drive's select line; echoes the command, `ERR FDD BUSY` while a drive is active or a batch is pending, `ERR FDD STORAGE` when NVS fails, `ERR FDD INVALID` |
 | `PLR BEGIN <notes>` | Start a [song upload](#fff3-song-plan-upload) of 1–65536 notes: forgets the old song; `PLR OK`, `ERR PLR BUSY` while a song plays or pauses, `ERR PLR MEMORY` when the image has no `song` flash partition, `ERR PLR INVALID` |
 | `PLR END <crc32 hex>` | Finish the upload: `PLR LOADED <notes> <length ms>`, or `ERR PLR` + `IDLE`, `OFFSET` (a lost FFF3 write), `SIZE`, `CHECKSUM`, `FORMAT`, `STORAGE` (a flash write failed), `MEMORY` (the partition could not be mapped), or a [sequencer](FIRMWARE.md#music-player-sequencer) refusal (`ORDER`, `DEVICE`, `VOICE`, `VALUE`, `LENGTH`, `OVERLAP`) |
@@ -62,7 +59,7 @@ command `ERR SVC INVALID`. HDD commands
 reply `HDD OK`, `ERR HDD BUS` (bus not live, service mode, BUS TEST, ATX lock
 refused during maintenance preparation),
 `ERR HDD BUSY` (the drive is doing something else or its coil still rests),
-`ERR HDD LOAD` (independent tones above 500 Hz in sum), `ERR HDD FAULT` (ULT LOW
+`ERR HDD FAULT` (ULT LOW
 on a chosen slot) or `ERR HDD INVALID`. Other refusals: `ATX ON` replies
 `ERR MAINTENANCE` once the maintenance lock is set (until restart) and
 `ATX OFF` replies it while instruments are active,

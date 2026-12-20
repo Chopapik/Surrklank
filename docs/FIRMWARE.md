@@ -92,7 +92,7 @@ the instruments instead of copying their checks:
   instrument is idle; the player owns from its start until the song is over and
   its drives are parked, rests included; Service owns from `SVC ON` to `SVC OFF`, bus power
   loss or BLE disconnect.
-- Every start (FDD BEGIN, LSM PLAY, HDD PLAY/HIT/BEAT) claims the ATX
+- Every start (FDD BEGIN, LSM PLAY, HDD HIT/BEAT) claims the ATX
   instruments lock and it ends only when every instrument is idle, so ATX OFF
   and maintenance preparation wait for the last tone of any instrument.
 - `motion::Guard` is one recursive lock over everything the motion task
@@ -480,47 +480,23 @@ of `actuator::hdd_slot`, one DRV8833 bridge each
 [BLE-PROTOCOL.md](BLE-PROTOCOL.md#fff1-commands-and-replies). Nothing in this
 section is measured yet. User observations (2026-12-18): arms move with a
 700 ms push (a stiff rubber only ticks, a loose one lets the arm run to the far
-stop), and hits and beats play without faults. Pitch, loudness, the soft
-landing and coil heating are still design assumptions.
+stop), and hits and beats play without faults. Loudness and coil heating are
+still design assumptions.
 
-- On a **rubber drive** the coil only pushes the arm away from its parking
-  stop. A rubber band pulls it back whenever the coil lets go, so the arm parks
-  by itself on STOP, a fault or power loss. There is no position sensor.
-- A **free drive** (`HDD ARM <n> FREE`) has no rubber: the arm stays wherever
-  it was set by hand, best near the middle of the platter, and does not park.
-  Its tone pushes and pulls in turn, because one-way pushes with nothing to
-  bring the arm back drove it into the far stop with a knock in every tone (user
-  observation, 2026-12-20). It takes no hits or beat steps (`ERR HDD FREE`),
-  because nothing would bring the arm back. Stored in NVS (key `hdd_free`)
-  under the same rules as the coil direction. A rubber drive must stay
-  `RUBBER`: a pull would drive its arm into the parking stop.
+- **An HDD is a drum only: it hits and plays beats, never a tone**, because
+  there is no position sensor. A tone needs a free arm swinging around the
+  middle, and open loop it always ran to one end and buzzed there (user tests
+  2026-12-20, rubber, platter and latch magnet removed, two-way pushes and
+  balance tried). Tones would need a centring spring or a position sensor.
+- The coil only pushes the arm away from its parking stop. A rubber band pulls
+  it back whenever the coil lets go, so the arm parks by itself on STOP, a
+  fault or power loss.
 - **Coil direction** (`HDD DIR`) is set per drive, because the coil wires may
   be crimped either way round: normal pushes with the bridge forward, reversed
   with it in reverse. `drive_settings.cpp` keeps it in NVS (key
   `hdd_reversed`) and stores it before it takes effect. It is refused while any
   FDD, LSM or HDD is active, because the flash write stalls the motion task.
   Service mode ignores it and drives the raw bridge.
-- **Tone** (`HDD PLAY`, 1–500 Hz, up to 60 s): on a rubber drive one push per
-  period, then coast. The arm should be too slow to fall all the way between
-  pushes; very low notes may still knock.
-- **Free tone**: a push at the start of each period and a pull at its middle,
-  each at most a quarter period. The first push is half as long, so the arm's
-  speed swings evenly around zero and it shakes between its start and one side
-  instead of creeping towards an end (host test with a frictionless mass);
-  friction, the flex cable and the magnets are not modelled and may still move
-  it slowly. The swing grows as the pitch drops, so low notes may reach an end.
-  A free tone changes the coil twice per period and counts twice in the load.
-- **Tone push** (`HDD TONE`, 400–5000 µs per drive, 5000 after a restart, not
-  stored): the longest push of a tone. A shorter one swings the arm less and
-  plays quieter; the page sends it with every tone. A free drive's first push
-  never drops below 400 µs, because shorter pushes would be lost in the frame
-  write time.
-- **A tone lands softly**, because the thud of the rubber is wanted only in
-  rhythm. Pushes shrink over the last 200 ms (half of a tone shorter than
-  400 ms), then the bridge brakes for 300 ms: the shorted coil slows the falling
-  arm without supply current. STOP does the same from that moment. A PWR_OK
-  loss and a driver fault cannot, so they may thud; ATX OFF waits for the
-  landing (ATX lock).
 - **Hit** (`HDD HIT`): one push, then the bridge coasts without braking and the
   rubber slams the arm into its stop. Push time per drive (`HDD PUSH`, 1–2000 ms,
   10 ms after a restart, not stored) sets the loudness; it is time, not a
@@ -535,19 +511,15 @@ landing and coil heating are still design assumptions.
   and BPM in the browser only; they use HDD 1–4, because module 2 (HDD 5–8)
   still has an intermittent ULT fault.
 - Coil heat limits: the DRV8833 modules have no current limit and the coil
-  resistance is not measured. A tone pushes for at most half a period and
-  the tone push. After a hit the coil rests as long as it was pushed: an earlier `HDD HIT`
+  resistance is not measured. After a hit the coil rests as long as it was pushed: an earlier `HDD HIT`
   is refused and an earlier beat step is skipped, so the coil is on at most
   half the time. The input ranges are wide on purpose, because the useful push
   lengths are found by testing; 2000 ms equals the service-mode bridge limit,
   so one command cannot leave a coil on for good. Nothing limits the total heat
-  of a long beat or of repeated tones and hits: feel the coil during tests.
-- A drive does one thing at a time: a hit or beat on a drive that plays a tone,
-  and a tone on a beat drive, reply `ERR HDD BUSY`. A new beat replaces the old.
-- Each coil change rewrites the actuator frame (about 0.3 ms), so independent
-  tones may add up to 500 Hz (`ERR HDD LOAD` above), about 30 % of CPU1 by
-  estimate. Drives started together share their edges and count once. LSM load
-  is not part of this limit.
+  of a long beat or of repeated hits: feel the coil during tests.
+- A drive does one thing at a time: a hit on a drive that is still hitting or
+  resting, and a beat on a drive that is hitting, reply `ERR HDD BUSY`. A new
+  beat replaces the old.
 - Starts need a live bus, no service mode, no BUS TEST and no ULT fault on the
   chosen slots; `SVC ON` is refused while a drive is active. One fault stops both
   HDDs of a slot; ULT is ignored for 5 ms after a drive wakes its slot (see the
@@ -559,7 +531,7 @@ landing and coil heating are still design assumptions.
 
 `song_sequencer.cpp` (instruments layer, platform independent) plays a note
 list on the ESP32 clock: each record is start, length, instrument, device,
-voice (tone or HDD hit) and value (mHz, or hit strength 1–10). The backend
+voice (FDD or LSM tone, HDD hit) and value (mHz, or hit strength 1–10). The backend
 arranges the MIDI file (docs/decisions/music-player.md) and uploads the plan
 over [FFF3](BLE-PROTOCOL.md#fff3-song-plan-upload); `player_mode.cpp` (modes
 layer) decodes it with `song_plan.cpp` and turns the `PLR` commands into
@@ -576,7 +548,7 @@ in place.
   is dropped before the next upload, because writes under a live mapping could
   leave stale notes in the cache.
 - Every sector erase and write (about 50 ms) pauses code running from flash on
-  both cores, so an upload may stall a Laboratory tone or HDD work; the song
+  both cores, so an upload may stall a Laboratory tone or HDD beat; the song
   itself never plays during an upload. A failed erase or write ends the upload
   with `ERR PLR STORAGE`.
 - The song still counts as gone after a reset: the firmware does not reload
@@ -584,8 +556,8 @@ in place.
   the ESP32.
 
 - A plan is refused as a whole before it plays: unsorted starts, a device out of
-  range, a hit on anything but HDD, a value outside the engines' limits (FDD and
-  LSM 1–300 Hz, HDD 1–500 Hz, strength 1–10), a tone of 0 or over 60000 ms, or
+  range, a hit on anything but HDD or a tone on an HDD, a value outside the
+  engines' limits (FDD and LSM 1–300 Hz, strength 1–10), a tone of 0 or over 60000 ms, or
   two notes at once on one device. A note may start exactly when the last ends.
   The sequencer reads these limits and the device counts from the engine headers
   (`fdd::max_rate_mhz`, `lsm::count`, `hdd::max_strength`, …), because a copy
@@ -605,9 +577,9 @@ in place.
   drive LED shows when it plays; after a rest a drive gets SELECT 2 ms before
   its first STEP, a lead that is not measured. A drive that rests from a high
   rate ramps up again like a Laboratory tone.
-- LSM and HDD tones start with the note's length and end by themselves (an HDD
-  tone fades its last 200 ms as in the Laboratory); hits use the strength. An
-  engine that refuses a note (for example an HDD hit inside its rest time or on a free drive) is
+- LSM tones start with the note's length and end by themselves; HDD hits use
+  the strength. An
+  engine that refuses a note (for example an HDD hit inside its rest time) is
   counted in `refused` and the song goes on; a note that has fully passed
   because of late work is counted too, never played late.
 - Pause silences every note; FDD keep SELECT and their heads stay, the clock

@@ -34,15 +34,10 @@ struct Recorder final : song::Output {
         return true;
     }
     void lsm_rest(int m) override { log("lsm_rest " + std::to_string(m)); }
-    bool hdd_tone(int d, uint32_t rate, uint32_t length) override {
-        log("hdd_tone " + std::to_string(d) + " " + std::to_string(rate) + " " + std::to_string(length));
-        return true;
-    }
     bool hdd_hit(int d, unsigned strength) override {
         log("hdd_hit " + std::to_string(d) + " " + std::to_string(strength));
         return !refuse_hits;
     }
-    void hdd_rest(int d) override { log("hdd_rest " + std::to_string(d)); }
     bool has(const std::string &line) const {
         for (const auto &call : calls)
             if (call == line)
@@ -94,11 +89,12 @@ void validation() {
     Note fdd_hit[] = {hit(1, 0, 5)};
     fdd_hit[0].instrument = Instrument::fdd;
     assert(seq.load(fdd_hit, 1) == Problem::voice);
-    // LSM stops at 300 Hz in the engine, HDD at 500 Hz; hits are 1-10.
+    // An HDD only hits.
+    Note hdd_tone[] = {tone(Instrument::hdd, 4, 0, 50, 220000)};
+    assert(seq.load(hdd_tone, 1) == Problem::voice);
+    // LSM stops at 300 Hz in the engine; hits are 1-10.
     Note lsm_high[] = {tone(Instrument::lsm, 1, 0, 50, 300001)};
     assert(seq.load(lsm_high, 1) == Problem::value);
-    Note hdd_high[] = {tone(Instrument::hdd, 4, 0, 50, 500000)};
-    assert(seq.load(hdd_high, 1) == Problem::none);
     Note strength[] = {hit(1, 0, 11)};
     assert(seq.load(strength, 1) == Problem::value);
     Note no_length[] = {tone(Instrument::fdd, 1, 0, 0, 100000)};
@@ -148,29 +144,29 @@ void pause_resume_restart() {
     song::Sequencer seq;
     Recorder out;
     Note notes[] = {tone(Instrument::fdd, 3, 0, 1000, 100000), tone(Instrument::lsm, 1, 0, 1000, 220000),
-                    tone(Instrument::hdd, 4, 0, 1000, 220000), hit(1, 500, 7), hit(2, 1500, 3)};
-    assert(seq.load(notes, 5) == Problem::none);
+                    hit(1, 500, 7), hit(2, 1500, 3)};
+    assert(seq.load(notes, 4) == Problem::none);
     int64_t now = 0;
     out.homing = song::Homing::ready;
     assert(seq.play(out, now));
     seq.tick(out, now);
-    assert(out.has("fdd_note 3 100000") && out.has("lsm_note 1 220000 1000") && out.has("hdd_tone 4 220000 1000"));
+    assert(out.has("fdd_note 3 100000") && out.has("lsm_note 1 220000 1000"));
     out.take();
     run(seq, out, now, 600000);
     assert(out.take() == std::vector<std::string>{"hdd_hit 1 7"});
-    // Pause at 600 ms: FDD keeps SELECT, LSM and HDD stop; the clock stops.
+    // Pause at 600 ms: FDD keeps SELECT, LSM stops; the clock stops.
     assert(seq.pause(out, now));
-    assert(out.take() == (std::vector<std::string>{"fdd_rest 3 keep", "lsm_rest 1", "hdd_rest 4"}));
+    assert(out.take() == (std::vector<std::string>{"fdd_rest 3 keep", "lsm_rest 1"}));
     assert(seq.next_event() == INT64_MAX && seq.busy());
     now += 5000000;
     seq.tick(out, now);
     assert(out.calls.empty() && seq.position_ms(now) == 600);
-    // Resume: the three tones go on for their remaining 400 ms.
+    // Resume: the two tones go on for their remaining 400 ms.
     assert(seq.resume(out, now));
-    assert(out.take() == (std::vector<std::string>{"fdd_note 3 100000", "lsm_note 1 220000 400", "hdd_tone 4 220000 400"}));
+    assert(out.take() == (std::vector<std::string>{"fdd_note 3 100000", "lsm_note 1 220000 400"}));
     const int64_t resumed = now;
     run(seq, out, now, resumed + 400000);
-    assert(out.take() == (std::vector<std::string>{"fdd_rest 3", "lsm_rest 1", "hdd_rest 4"}));
+    assert(out.take() == (std::vector<std::string>{"fdd_rest 3", "lsm_rest 1"}));
     // PREV: back to the start without parking.
     assert(seq.restart(out, now));
     assert(!out.has("fdd_park 4") && seq.position_ms(now) == 0);
@@ -179,7 +175,7 @@ void pause_resume_restart() {
     out.take();
     // STOP: silence and park.
     seq.stop(out, now);
-    assert(out.take() == (std::vector<std::string>{"fdd_rest 3", "lsm_rest 1", "hdd_rest 4", "fdd_park 4"}));
+    assert(out.take() == (std::vector<std::string>{"fdd_rest 3", "lsm_rest 1", "fdd_park 4"}));
     assert(seq.state == State::done);
 }
 

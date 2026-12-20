@@ -84,8 +84,8 @@ shafts turn one way; there is no homing. A DRV8833 fault, or an actuator branch
 with no module connected, refuses the start. See [LSM Laboratory](FIRMWARE.md#lsm-laboratory).
 
 **Laboratorium HDD** plays hard-drive head coils, HDD 1–8 (actuator modules 1
-and 2, M1–M2): a tone of 1–500 Hz on the chosen drives, a single hit per drive,
-or a 16-step rhythm with BPM and bars. **Siła** is the hit strength in
+and 2, M1–M2) as drums: a single hit per drive or a 16-step rhythm with BPM and
+bars (no tones). **Siła** is the hit strength in
 milliseconds (1–2000). Playing also needs ATX ON, PWR_OK and service mode off. If a hit
 presses the arm into parking, change **Kierunek cewki** for that drive. See
 [HDD Laboratory](FIRMWARE.md#hdd-laboratory).

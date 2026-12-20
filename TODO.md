@@ -36,12 +36,9 @@ set. Recording protocol: electromechanical-midi-thesis `docs/07_AKUSTYKA_I_CZAS.
 - [ ] (2026-12-19) LSM4 (module 3 M4) rare fault after a long time awake, about 1 per 15-30 s in
   the sweep, also with no motor. Suspect M4 joints: reflow DRV pins 6/9/10, RN11 pins 4/5, U5 pin
   14, then rerun the service-mode sweep. A scope on M4 nFAULT would settle wake glitch vs OCP.
-- [ ] (2026-12-20) HDD free arm: take the rubber off HDD 4, set its arm to the middle by hand,
-  `HDD ARM 4 FREE`, then play a note ladder at a few tone pushes; listen for knocks at low notes
-  and watch whether the arm creeps over a long tone. Not run on hardware yet.
 - [ ] (2026-12-19) HDD: one rubber type for all drives, then push-to-thud lag per drive, then a
-  per-drive lead in the beat. Still to test: `HDD DIR`, BRAKE vs COAST landing, lowest clean
-  note, coil resistance and heat; HDD 5-8 (module 2) by ear after the ULT fix.
+  per-drive lead in the beat. Still to test: `HDD DIR`, coil resistance
+  and heat; HDD 5-8 (module 2) by ear after the ULT fix.
 - [ ] (2026-12-19) Still unverified: LSM pitch and coil heating, BLE disconnect ending service
   mode, whether ULT can fault while EEP holds a driver asleep; FDD module 3 is not built.
 

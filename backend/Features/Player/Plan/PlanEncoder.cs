@@ -16,7 +16,7 @@ public static class PlanEncoder
     public const int HeaderSize = 8, RecordSize = 12;
     // firmware plan::max_notes: the 1 MiB song flash partition at 16 bytes a note.
     public const int MaxNotes = 65536;
-    // The engines' longest tone (fdd/lsm/hdd max_duration_ms).
+    // The engines' longest tone (fdd/lsm max_duration_ms); an HDD only hits.
     public const int MaxToneMs = 60000;
 
     private sealed record Record(uint StartMs, uint EndMs, uint Value, Device Device, bool Hit);

@@ -22,7 +22,7 @@ enum class Mode : uint8_t { idle, laboratory, player, service };
 // bus: the bus is not live, another mode owns the instruments, the bring-up
 // test runs or ATX refused the instruments lock. busy: the engine refused.
 // active: a stored setting cannot change while anything moves.
-enum class Result : uint8_t { ok, invalid, bus, busy, fault, load, active, storage, free };
+enum class Result : uint8_t { ok, invalid, bus, busy, fault, load, active, storage };
 
 // Call after nvs_flash_init() and before motion::init().
 esp_err_t init();
@@ -37,15 +37,11 @@ void lsm_stop_all();
 lsm::Drive lsm_drive();
 Result set_lsm_drive(lsm::Drive drive);
 
-Result hdd_play(Mode mode, hdd::Mask drives, uint32_t rate_mhz, uint32_t duration_ms);
 Result hdd_hit(Mode mode, hdd::Mask drives);
 Result hdd_beat(Mode mode, uint32_t bpm, uint32_t bars, const uint16_t (&pattern)[hdd::count]);
 Result set_hdd_push(const unsigned (&ms)[hdd::count]);
 // Stored before it takes effect: drive 1-8 pushes with the bridge in reverse.
 Result set_hdd_direction(int drive, bool reversed);
-// Stored before it takes effect: drive 1-8 has no rubber (two-way tone, no hits).
-Result set_hdd_free(int drive, bool free);
-Result set_hdd_tone(const unsigned (&us)[hdd::count]);
 void hdd_stop(int drive);
 void hdd_stop_all();
 
@@ -96,7 +92,7 @@ LsmSnapshot lsm_snapshot();
 struct HddSnapshot {
     hdd::Drive drives[hdd::count];
     uint16_t push_ms[hdd::count];
-    hdd::Mask reversed, free;
+    hdd::Mask reversed;
     hdd::Beat beat;
 };
 HddSnapshot hdd_snapshot();

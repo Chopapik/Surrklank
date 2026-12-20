@@ -12,9 +12,10 @@ interface DevicePickerProps {
 }
 
 // One list per device of a track; "+" adds another device that plays the same notes,
-// "×" removes one. A drum track lists only HDD, because the arranger plays drums as HDD hits.
+// "×" removes one. A drum track lists only HDD and every other track lists no HDD, because an
+// HDD plays only drum hits.
 export function DevicePicker({ trackName, drums, devices, usedBy, onChange }: DevicePickerProps) {
-  const groups = drums ? deviceGroups.filter((group) => group.instrument === 'HDD') : deviceGroups;
+  const groups = deviceGroups.filter((group) => (group.instrument === 'HDD') === drums);
   const options = groups.flatMap((group) => group.devices);
   // "+" prefers a device no other track plays, then takes one from another track.
   const free = options.find((device) => !devices.includes(device) && !usedBy.has(device))

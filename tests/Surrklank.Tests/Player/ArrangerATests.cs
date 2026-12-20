@@ -26,8 +26,8 @@ public sealed class ArrangerATests
     {
         PerformancePlan plan = _arranger.Arrange(SongOf(Track(0, "Piano", Note(60, 0))), []);
 
-        Assert.Equal(new ArrangerId("A", 1), plan.Arranger);
-        Assert.Equal("A v1", plan.Arranger.ToString());
+        Assert.Equal(new ArrangerId("A", 2), plan.Arranger);
+        Assert.Equal("A v2", plan.Arranger.ToString());
     }
 
     [Fact]
@@ -99,26 +99,25 @@ public sealed class ArrangerATests
     [Fact]
     public void LsmNoteStaysAtOrBelowTheFirmwareLimitOf300Hz()
     {
-        // E4 330 Hz sung: LSM 1 plays it an octave down, HDD 4 (up to 500 Hz) as written.
+        // E4 330 Hz sung: LSM 1 plays it an octave down.
         SongNote sung = Note(64, 0);
         PerformancePlan plan = _arranger.Arrange(SongOf(Track(0, "Lead Vocal", sung)), []);
 
-        PlanNote lsm = plan.Notes.Single(note => note.Device.ToString() == "LSM 1");
-        PlanNote hdd = plan.Notes.Single(note => note.Device.ToString() == "HDD 4");
+        PlanNote lsm = Assert.Single(plan.Notes);
+        Assert.Equal("LSM 1", lsm.Device.ToString());
         Assert.Equal(-1, lsm.OctaveShift);
-        Assert.Equal(0, hdd.OctaveShift);
     }
 
     [Fact]
-    public void VocalTrackIsDoubledOnLsm1AndHdd4()
+    public void VocalTrackGoesToLsm1Only()
     {
         SongNote sung = Note(64, 0);
         PerformancePlan plan = _arranger.Arrange(SongOf(Track(0, "Melody", Note(52, 0), Note(53, 1)),
             Track(1, "Lead Vocal", sung)), []);
 
         Assert.Equal("vocal", plan.Assignments[1].Rule);
-        var doubled = plan.Notes.Where(note => note.SourceId == sung.SourceId).Select(note => note.Device.ToString());
-        Assert.Equal(["LSM 1", "HDD 4"], doubled);
+        var played = plan.Notes.Where(note => note.SourceId == sung.SourceId).Select(note => note.Device.ToString());
+        Assert.Equal(["LSM 1"], played);
         Assert.Equal([Fdd1], plan.Assignments[0].Devices);
     }
 
@@ -166,6 +165,8 @@ public sealed class ArrangerATests
         Assert.Throws<ArgumentException>(() =>
             _arranger.Arrange(song, [new TrackOverride(0, [Fdd1]), new TrackOverride(1, [Fdd1])]));
         Assert.Throws<ArgumentException>(() => _arranger.Arrange(song, [new TrackOverride(2, [Fdd1])]));
+        Assert.Throws<ArgumentException>(() =>
+            _arranger.Arrange(song, [new TrackOverride(0, [new Device(Instrument.Hdd, 4)])]));
         Assert.Throws<ArgumentException>(() => _arranger.Arrange(song, [new TrackOverride(5, [Fdd1])]));
         Assert.Throws<ArgumentException>(() => _arranger.Arrange(song, [new TrackOverride(0, [Fdd1, Fdd1])]));
     }

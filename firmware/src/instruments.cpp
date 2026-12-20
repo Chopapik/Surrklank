@@ -161,14 +161,9 @@ class SongOutput final : public song::Output {
                                 lsm_coil_drive);
     }
     void lsm_rest(int motor) override { lsm_engine.stop(motor); }
-    bool hdd_tone(int drive, uint32_t rate_mhz, uint32_t length_ms) override {
-        return hdd_engine.play(hdd::Mask(1u << (drive - 1)), rate_mhz, length_ms, motion::faults(), now) ==
-               hdd::Result::ok;
-    }
     bool hdd_hit(int drive, unsigned strength) override {
         return hdd_engine.hit(hdd::Mask(1u << (drive - 1)), motion::faults(), now, strength) == hdd::Result::ok;
     }
-    void hdd_rest(int drive) override { hdd_engine.stop(drive, now); }
 };
 SongOutput song_output;
 song::Output &song_out(int64_t now) {
@@ -215,9 +210,7 @@ Result from(hdd::Result result) {
     switch (result) {
     case hdd::Result::ok: return Result::ok;
     case hdd::Result::busy: return Result::busy;
-    case hdd::Result::load: return Result::load;
     case hdd::Result::fault: return Result::fault;
-    case hdd::Result::free: return Result::free;
     default: return Result::invalid;
     }
 }
@@ -227,7 +220,6 @@ esp_err_t instruments::init() {
     boot_number = esp_random();
     drive_settings::load(fdd_engine.select);
     hdd_engine.reversed = drive_settings::load_hdd_reversed();
-    hdd_engine.free = drive_settings::load_hdd_free();
     lsm_coil_drive = drive_settings::load_lsm_drive();
     if (xTaskCreate(report_worker, "fdd_reports", 4096, nullptr, 5, &reporting_task) != pdPASS)
         return ESP_ERR_NO_MEM;
@@ -274,14 +266,6 @@ Result instruments::set_lsm_drive(lsm::Drive drive) {
     return Result::ok;
 }
 
-Result instruments::hdd_play(Mode mode, hdd::Mask drives, uint32_t rate_mhz, uint32_t duration_ms) {
-    motion::Guard guard;
-    if (!may_start(mode) || !claim(mode))
-        return Result::bus;
-    const Result result = from(hdd_engine.play(drives, rate_mhz, duration_ms, motion::faults(), esp_timer_get_time()));
-    settle();
-    return result;
-}
 Result instruments::hdd_hit(Mode mode, hdd::Mask drives) {
     motion::Guard guard;
     if (!may_start(mode) || !claim(mode))
@@ -315,31 +299,14 @@ Result instruments::set_hdd_direction(int drive, bool reversed) {
     hdd_engine.reversed = mask;
     return Result::ok;
 }
-Result instruments::set_hdd_free(int drive, bool free) {
-    if (drive < 1 || drive > hdd::count)
-        return Result::invalid;
-    motion::Guard guard;
-    const hdd::Mask bit = hdd::Mask(1u << (drive - 1));
-    const hdd::Mask mask = hdd::Mask(free ? hdd_engine.free | bit : hdd_engine.free & ~bit);
-    if (any_active())
-        return Result::active;
-    if (drive_settings::store_hdd_free(mask) != ESP_OK)
-        return Result::storage;
-    hdd_engine.free = mask;
-    return Result::ok;
-}
-Result instruments::set_hdd_tone(const unsigned (&us)[hdd::count]) {
-    motion::Guard guard;
-    return from(hdd_engine.set_tone(us));
-}
 void instruments::hdd_stop(int drive) {
     motion::Guard guard;
-    hdd_engine.stop(drive, esp_timer_get_time());
+    hdd_engine.stop(drive);
     settle();
 }
 void instruments::hdd_stop_all() {
     motion::Guard guard;
-    hdd_engine.stop_all(esp_timer_get_time());
+    hdd_engine.stop_all();
     settle();
 }
 
@@ -409,7 +376,7 @@ void instruments::stop_all() {
     sequencer.stop(song_out(now), now);
     fdd_engine.stop_all(now);
     lsm_engine.stop_all();
-    hdd_engine.stop_all(now);
+    hdd_engine.stop_all();
     settle();
 }
 
@@ -492,7 +459,6 @@ instruments::HddSnapshot instruments::hdd_snapshot() {
         snapshot.push_ms[i] = hdd_engine.push_ms[i];
     }
     snapshot.reversed = hdd_engine.reversed;
-    snapshot.free = hdd_engine.free;
     snapshot.beat = hdd_engine.beat;
     return snapshot;
 }

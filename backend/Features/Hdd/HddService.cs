@@ -6,19 +6,18 @@ using Surrklank.Features.Hdd.DTOs;
 namespace Surrklank.Features.Hdd;
 
 // HDD Laboratory (docs/FIRMWARE.md#hdd-laboratory): voice coils on actuator modules 1-2,
-// separate from FDD batches. Each request is one short reservation; the ESP32 times
-// tones and beats, because BLE delays would make a rhythm uneven. State is read with
+// separate from FDD batches. A drive is a drum: it only hits. Each request is one short
+// reservation; the ESP32 times beats, because BLE delays would make a rhythm uneven. State is read with
 // HDD INFO once per BLE session and every 500 ms while a drive is active.
 public sealed class HddService(IDeviceConnection connection, StateService updates, ILogger<HddService> logger)
     : BackgroundService
 {
     public const int DriveCount = 8;
     public const int StepCount = 16;
-    public const double MinFrequencyHz = 1, MaxFrequencyHz = 500;
-    public const int MaxDurationMs = 60000, MaxPushMs = 2000, MinToneUs = 400, MaxToneUs = 5000;
+    public const int MaxPushMs = 2000;
     public const int MinBpm = 1, MaxBpm = 999, MaxBars = 999;
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
-    private static readonly string[] ActiveStates = ["playing", "landing", "beat", "hit"];
+    private static readonly string[] ActiveStates = ["beat", "hit"];
     private readonly object _sync = new();
     private HddSnapshotDto? _snapshot;
     private int _session = -1;
@@ -29,16 +28,6 @@ public sealed class HddService(IDeviceConnection connection, StateService update
     {
         lock (_sync)
             return connection.Snapshot().Connected && _session == connection.Snapshot().Session ? _snapshot : null;
-    }
-
-    // The tone push is not stored on the ESP32, so the page sends it with every tone.
-    public Task PlayAsync(IReadOnlyList<int> drives, double frequencyHz, int durationMs, IReadOnlyList<int>? toneUs,
-        CancellationToken cancellation)
-    {
-        string play = $"HDD PLAY {Mask(drives)} {(uint)Math.Round(frequencyHz * 1000)} {durationMs}";
-        return toneUs is null
-            ? SendAsync(cancellation, play)
-            : SendAsync(cancellation, "HDD TONE " + string.Join(',', toneUs), play);
     }
 
     public Task HitAsync(IReadOnlyList<int> drives, IReadOnlyList<int> pushMs, CancellationToken cancellation) =>
@@ -54,10 +43,6 @@ public sealed class HddService(IDeviceConnection connection, StateService update
     // Stored on the ESP32, so it survives a restart.
     public Task SetDirectionAsync(int drive, bool reversed, CancellationToken cancellation) =>
         SendAsync(cancellation, $"HDD DIR {drive} {(reversed ? "REV" : "FWD")}");
-
-    // Stored on the ESP32, so it survives a restart.
-    public Task SetArmAsync(int drive, bool free, CancellationToken cancellation) =>
-        SendAsync(cancellation, $"HDD ARM {drive} {(free ? "FREE" : "RUBBER")}");
 
     private static int Mask(IReadOnlyList<int> drives) => drives.Aggregate(0, (bits, drive) => bits | 1 << (drive - 1));
     private static string PushCommand(IReadOnlyList<int> pushMs) => "HDD PUSH " + string.Join(',', pushMs);
@@ -82,12 +67,10 @@ public sealed class HddService(IDeviceConnection connection, StateService update
             throw new InvalidOperationException(reply switch
             {
                 "ERR HDD BUS" => "HDD needs ATX ON with PWR_OK and service mode off",
-                "ERR HDD BUSY" => "A chosen HDD is still playing; stop it first",
-                "ERR HDD LOAD" => "Too many different HDD notes at once; their frequencies may add up to 500 Hz",
+                "ERR HDD BUSY" => "A chosen HDD is still hitting or resting its coil; wait or stop it first",
                 "ERR HDD FAULT" => "A chosen slot reports a DRV8833 fault, or its actuator module does not answer",
-                "ERR HDD ACTIVE" => "Stop every instrument before changing a drive setting",
-                "ERR HDD STORAGE" => "The ESP32 could not save the drive setting; it is unchanged",
-                "ERR HDD FREE" => "A chosen HDD has no rubber, so it plays tones only, no hits or beats",
+                "ERR HDD ACTIVE" => "Stop every instrument before changing a coil direction",
+                "ERR HDD STORAGE" => "The ESP32 could not save the coil direction; it is unchanged",
                 "ERR HDD INVALID" => "Invalid HDD command or value out of range",
                 _ => reply
             });

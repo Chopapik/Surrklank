@@ -12,13 +12,14 @@ bool valid_device(const Note &n) {
 }
 // The engines' own limits, read from their headers, because a copy here would
 // drift when an engine limit changes and refuse songs the engine could play.
+// An HDD only takes hits (the voice check refuses HDD tones first).
 bool valid_value(const Note &n) {
     if (n.voice == Voice::hit)
         return n.value >= hdd::min_strength && n.value <= hdd::max_strength;
     switch (n.instrument) {
     case Instrument::fdd: return n.value >= fdd::min_rate_mhz && n.value <= fdd::max_rate_mhz;
     case Instrument::lsm: return n.value >= lsm::min_rate_mhz && n.value <= lsm::max_rate_mhz;
-    case Instrument::hdd: return n.value >= hdd::min_rate_mhz && n.value <= hdd::max_rate_mhz;
+    case Instrument::hdd: return false;
     }
     return false;
 }
@@ -26,7 +27,7 @@ uint32_t max_tone_ms(const Note &n) {
     switch (n.instrument) {
     case Instrument::fdd: return fdd::max_duration_ms;
     case Instrument::lsm: return lsm::max_duration_ms;
-    case Instrument::hdd: return hdd::max_tone_ms;
+    case Instrument::hdd: return 0;
     }
     return 0;
 }
@@ -58,7 +59,8 @@ Problem Sequencer::load(const Note *notes, size_t total) {
             return Problem::order;
         if (!valid_device(n))
             return Problem::device;
-        if (n.voice == Voice::hit && n.instrument != Instrument::hdd)
+        // Hits only on HDD, and an HDD only hits.
+        if ((n.voice == Voice::hit) != (n.instrument == Instrument::hdd))
             return Problem::voice;
         if (!valid_value(n))
             return Problem::value;
@@ -137,10 +139,8 @@ bool Sequencer::pause(Output &out, int64_t now) {
             const Note &n = notes_[active_[slot].note];
             if (n.instrument == Instrument::fdd)
                 out.fdd_rest(n.device, true);
-            else if (n.instrument == Instrument::lsm)
-                out.lsm_rest(n.device);
             else
-                out.hdd_rest(n.device);
+                out.lsm_rest(n.device);
         }
     paused_at_ = now;
     state = State::paused;
@@ -166,10 +166,8 @@ bool Sequencer::resume(Output &out, int64_t now) {
         bool ok = true;
         if (n.instrument == Instrument::fdd)
             ok = out.fdd_note(n.device, n.value);
-        else if (n.instrument == Instrument::lsm)
-            ok = out.lsm_note(n.device, n.value, left);
         else
-            ok = out.hdd_tone(n.device, n.value, left);
+            ok = out.lsm_note(n.device, n.value, left);
         if (!ok) {
             ++refused;
             silence(out, slot, false);
@@ -259,7 +257,7 @@ void Sequencer::start(Output &out, size_t index, uint32_t at) {
     switch (n.instrument) {
     case Instrument::fdd: ok = out.fdd_note(n.device, n.value); break;
     case Instrument::lsm: ok = out.lsm_note(n.device, n.value, left); break;
-    case Instrument::hdd: ok = out.hdd_tone(n.device, n.value, left); break;
+    case Instrument::hdd: break; // load() refuses HDD tones
     }
     Active &a = active_[slot_of(n)];
     if (!ok) {
@@ -277,12 +275,11 @@ void Sequencer::silence(Output &out, int slot, bool keep_select) {
     if (!a.on)
         return;
     const Note &n = notes_[a.note];
+    // Only FDD and LSM tones stay active; an HDD hit lets go by itself.
     if (n.instrument == Instrument::fdd)
         out.fdd_rest(n.device, keep_select);
-    else if (n.instrument == Instrument::lsm)
-        out.lsm_rest(n.device);
     else
-        out.hdd_rest(n.device);
+        out.lsm_rest(n.device);
     a.on = false;
 }
 

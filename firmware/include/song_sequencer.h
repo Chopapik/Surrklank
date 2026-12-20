@@ -13,7 +13,7 @@ enum class Instrument : uint8_t { fdd, lsm, hdd };
 enum class Voice : uint8_t { tone, hit };
 
 // One plan record, sorted by start. value: mHz for a tone (FDD: STEP pulses/s),
-// strength 1-10 for an HDD hit. A hit has no length.
+// strength 1-10 for an HDD hit. An HDD only hits, and a hit has no length.
 struct Note {
     uint32_t start_ms = 0, length_ms = 0, value = 0;
     Instrument instrument = Instrument::fdd;
@@ -55,9 +55,7 @@ class Output {
     virtual void fdd_park(fdd::DriveMask drives) = 0;
     virtual bool lsm_note(int motor, uint32_t rate_mhz, uint32_t length_ms) = 0;
     virtual void lsm_rest(int motor) = 0;
-    virtual bool hdd_tone(int drive, uint32_t rate_mhz, uint32_t length_ms) = 0;
     virtual bool hdd_hit(int drive, unsigned strength) = 0;
-    virtual void hdd_rest(int drive) = 0;
 };
 
 // The engines' own counts, so a plan is checked against the drives that exist.

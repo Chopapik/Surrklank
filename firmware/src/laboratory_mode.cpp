@@ -14,11 +14,9 @@ const char *hdd_reply(Result result) {
     case Result::ok: return "HDD OK";
     case Result::bus: return "ERR HDD BUS";
     case Result::busy: return "ERR HDD BUSY";
-    case Result::load: return "ERR HDD LOAD";
     case Result::fault: return "ERR HDD FAULT";
     case Result::active: return "ERR HDD ACTIVE";
     case Result::storage: return "ERR HDD STORAGE";
-    case Result::free: return "ERR HDD FREE";
     default: return "ERR HDD INVALID";
     }
 }
@@ -134,10 +132,10 @@ void laboratory::lsm_command(const char *text, char *reply, size_t capacity) {
 }
 
 void laboratory::hdd_command(const char *text, char *reply, size_t capacity) {
-    unsigned mask = 0, rate = 0, duration = 0, drive = 0, bpm = 0, bars = 0;
+    unsigned mask = 0, drive = 0, bpm = 0, bars = 0;
     unsigned push[hdd::count] = {};
-    char end = 0, digits[hdd::count * 4 + 1] = {}, direction[4] = {}, arm[7] = {};
-    static_assert(hdd::count == 8, "HDD PUSH, HDD TONE and HDD BEAT carry eight drives");
+    char end = 0, digits[hdd::count * 4 + 1] = {}, direction[4] = {};
+    static_assert(hdd::count == 8, "HDD PUSH and HDD BEAT carry eight drives");
     if (!strcmp(text, "HDD INFO")) {
         const instruments::HddSnapshot hdd = instruments::hdd_snapshot();
         // One array per field: eight objects would not fit the 512-byte reply.
@@ -155,15 +153,11 @@ void laboratory::hdd_command(const char *text, char *reply, size_t capacity) {
         };
         const auto &d = hdd.drives;
         list("state", [&](int i, char *at, size_t room) { return snprintf(at, room, "\"%s\"", hdd::name(d[i].phase)); });
-        list("frequency_hz", [&](int i, char *at, size_t room) { return snprintf(at, room, "%.3f", d[i].rate / 1000.0); });
-        list("duration_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%lu", (unsigned long)d[i].duration); });
-        list("elapsed_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%lu", (unsigned long)d[i].elapsed); });
         list("push_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%u", hdd.push_ms[i]); });
         const auto &beat = hdd.beat;
         if (used < capacity)
-            snprintf(reply + used, capacity - used,
-                     ",\"reversed\":%u,\"free\":%u,\"beat\":{\"active\":%s,\"bpm\":%lu,\"bars\":%lu,\"step\":%lu}}",
-                     hdd.reversed, hdd.free, beat.active ? "true" : "false", (unsigned long)beat.bpm, (unsigned long)beat.bars,
+            snprintf(reply + used, capacity - used, ",\"reversed\":%u,\"beat\":{\"active\":%s,\"bpm\":%lu,\"bars\":%lu,\"step\":%lu}}",
+                     hdd.reversed, beat.active ? "true" : "false", (unsigned long)beat.bpm, (unsigned long)beat.bars,
                      (unsigned long)beat.step);
         return;
     }
@@ -171,11 +165,6 @@ void laboratory::hdd_command(const char *text, char *reply, size_t capacity) {
     if (sscanf(text, "HDD PUSH %u,%u,%u,%u,%u,%u,%u,%u %c", &push[0], &push[1], &push[2], &push[3], &push[4], &push[5],
                &push[6], &push[7], &end) == 8)
         result = instruments::set_hdd_push(push);
-    else if (sscanf(text, "HDD TONE %u,%u,%u,%u,%u,%u,%u,%u %c", &push[0], &push[1], &push[2], &push[3], &push[4],
-                    &push[5], &push[6], &push[7], &end) == 8)
-        result = instruments::set_hdd_tone(push);
-    else if (sscanf(text, "HDD PLAY %u %u %u %c", &mask, &rate, &duration, &end) == 3 && mask < (1u << hdd::count))
-        result = instruments::hdd_play(Mode::laboratory, hdd::Mask(mask), rate, duration);
     else if (sscanf(text, "HDD HIT %u %c", &mask, &end) == 1 && mask < (1u << hdd::count))
         result = instruments::hdd_hit(Mode::laboratory, hdd::Mask(mask));
     else if (sscanf(text, "HDD BEAT %u %u %32[0-9A-F] %c", &bpm, &bars, digits, &end) == 3 &&
@@ -191,9 +180,6 @@ void laboratory::hdd_command(const char *text, char *reply, size_t capacity) {
     } else if (sscanf(text, "HDD DIR %u %3s %c", &drive, direction, &end) == 2 && drive >= 1 &&
                drive <= unsigned(hdd::count) && (!strcmp(direction, "FWD") || !strcmp(direction, "REV")))
         result = instruments::set_hdd_direction(int(drive), direction[0] == 'R');
-    else if (sscanf(text, "HDD ARM %u %6s %c", &drive, arm, &end) == 2 && drive >= 1 &&
-             drive <= unsigned(hdd::count) && (!strcmp(arm, "RUBBER") || !strcmp(arm, "FREE")))
-        result = instruments::set_hdd_free(int(drive), arm[0] == 'F');
     else if (sscanf(text, "HDD STOP %u %c", &drive, &end) == 1 && drive >= 1 && drive <= unsigned(hdd::count)) {
         instruments::hdd_stop(int(drive));
         result = Result::ok;

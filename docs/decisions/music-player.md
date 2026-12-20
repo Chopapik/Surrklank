@@ -64,7 +64,7 @@ Round 1, agreed 2026-12-20.
   set by the user 2026-12-20; notes outside it move by whole octaves into it,
   otherwise they are omitted with a reason. The plan marks this range as
   "nominal, not measured". Other ranges in variant (a), also set by the user
-  2026-12-20: LSM 50-300 Hz, HDD 100-500 Hz. LSM was first 50-500 Hz; the
+  2026-12-20: LSM 50-300 Hz. LSM was first 50-500 Hz; the
   user lowered it to 300 Hz the same day, because the firmware LSM engine
   refuses rates above 300 Hz (CPU load) and would reject the whole plan.
 - Why: no instrument has been characterized on the PCB platform yet (the last
@@ -87,7 +87,8 @@ Round 1, agreed 2026-12-20.
 Round 2, agreed 2026-12-20.
 
 ### Every instrument plays from the first version
-- Decision: FDD, LSM and HDD all play from the first player version.
+- Decision: FDD, LSM and HDD all play from the first player version; since
+  A v2 an HDD plays only drum hits (see Arranger A rules).
 - Why: the three firmware layers keep the player on `instruments::` calls, so
   LSM drive changes (one or two coils, the gritty tone) stay inside
   `lsm_engine` and do not touch the player; HDD sounds good by ear in user
@@ -173,19 +174,21 @@ Round 3, agreed 2026-12-20.
 
 Round 4, agreed 2026-12-20.
 
-### Arranger A v1 rules
+### Arranger A rules
 - Decision: drums (channel 10) -> HDD 1-3 as hits (kick HDD 1, snare HDD 2,
   hi-hat and cymbals HDD 3, velocity -> hit strength, other drum sounds
   omitted with a reason); the vocal/lead track (General MIDI voice/choir
-  programs or a track name such as vocal, voice, lead) -> LSM 1 and HDD 4
-  tone together; every other track -> FDD 1-12, then LSM 2-4, one track per
+  programs or a track name such as vocal, voice, lead) -> LSM 1; every other track -> FDD 1-12, then LSM 2-4, one track per
   device, busiest track (most notes) first; chords inside a track keep the
   highest note (skyline); notes outside the range move by whole octaves into
   it, otherwise omitted with a reason; tracks without a free device are left
   out with a reason.
-- Why: the user's rules of thumb, no device profiles; doubling the vocal on
-  two different instruments is the user's long-held sound idea.
-- Later: A v2 spreads a chord over several FDDs (notes sounding together sorted
+- Why: the user's rules of thumb, no device profiles.
+- A v2 (2026-12-20): the vocal is no longer doubled on HDD 4 and a melodic
+  track mapped to an HDD is refused, because HDDs play no tones: a free arm
+  cannot be kept in the middle without a position sensor (user decision after
+  bench tests).
+- Later: A v3 spreads a chord over several FDDs (notes sounding together sorted
   by pitch, highest to the first drive of the group).
 - Understanding: open
 

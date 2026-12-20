@@ -1,4 +1,4 @@
-"""Exercise the HDD Laboratory engine (tones, hits and beats) on the host."""
+"""Exercise the HDD Laboratory engine (hits and beats) on the host."""
 from pathlib import Path
 import subprocess
 import tempfile

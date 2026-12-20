@@ -25,7 +25,7 @@ void release_instruments() { instruments_claimed = false; }
 // NVS stand-in for drive_settings.cpp.
 uint8_t stored_select[fdd::count] = {1, 1, 0, 1, 1, 1, 1, 2};
 bool storage_fails = false;
-uint8_t stored_reversed = 0x80, stored_free = 0x40;
+uint8_t stored_reversed = 0x80;
 lsm::Drive stored_lsm_drive = lsm::Drive::wave;
 namespace drive_settings {
 void load(fdd::Line (&lines)[fdd::count]) {
@@ -44,13 +44,6 @@ esp_err_t store_hdd_reversed(hdd::Mask reversed) {
     if (storage_fails)
         return ESP_ERR_NO_MEM;
     stored_reversed = reversed;
-    return ESP_OK;
-}
-hdd::Mask load_hdd_free() { return stored_free; }
-esp_err_t store_hdd_free(hdd::Mask free) {
-    if (storage_fails)
-        return ESP_ERR_NO_MEM;
-    stored_free = free;
     return ESP_OK;
 }
 lsm::Drive load_lsm_drive() { return stored_lsm_drive; }
@@ -128,7 +121,7 @@ int main() {
     // Settings stored in NVS reach the fdd_engine at init.
     assert(fdd_engine.select[2] == fdd::Line::ds0 && fdd_engine.select[7] == fdd::Line::ds2 &&
            fdd_engine.select[0] == fdd::Line::ds1);
-    assert(hdd_engine.reversed == 0x80 && hdd_engine.free == 0x40);
+    assert(hdd_engine.reversed == 0x80);
     assert(task_cores.at("motion") == 1);
     instruments::set_fdd_listener(slow_ble);
     // Init drives the idle bus: /OE and /PL HIGH, everything else LOW.
@@ -479,11 +472,11 @@ int main() {
     // HDD coils: refused on ULT faults and bad text, excluded with service mode.
     actuator_inputs[0] = 0x0e; // module 1 M1 (HDD 1 and 2) ULT LOW
     one_iteration(tasks.at("motion"));
-    laboratory::hdd_command("HDD PLAY 2 100000 1000", wide, sizeof(wide));
+    laboratory::hdd_command("HDD HIT 2", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR HDD FAULT"));
     actuator_inputs[0] = 0x0f;
     one_iteration(tasks.at("motion"));
-    for (const char *bad : {"HDD PLAY 256 100000 1000", "HDD PLAY 1 100000 1000 1", "HDD PUSH 10,10", "HDD NOPE",
+    for (const char *bad : {"HDD PLAY 2 100000 1000", "HDD HIT 256", "HDD HIT 1 1", "HDD PUSH 10,10", "HDD NOPE",
                             "HDD BEAT 120 1 8888", "HDD BEAT 120 1 888800000000000000000000000000000", "HDD STOP 9"}) {
         laboratory::hdd_command(bad, wide, sizeof(wide));
         assert(!strcmp(wide, "ERR HDD INVALID"));
@@ -533,25 +526,7 @@ int main() {
     storage_fails = true;
     laboratory::hdd_command("HDD DIR 1 REV", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR HDD STORAGE") && hdd_engine.reversed == 0x02);
-    laboratory::hdd_command("HDD ARM 1 FREE", wide, sizeof(wide));
-    assert(!strcmp(wide, "ERR HDD STORAGE") && hdd_engine.free == 0x40);
     storage_fails = false;
-    // Rubber or free arm: stored the same way; a free drive refuses hits.
-    laboratory::hdd_command("HDD ARM 4 FREE", wide, sizeof(wide));
-    assert(!strcmp(wide, "HDD OK") && stored_free == 0x48 && hdd_engine.free == 0x48);
-    laboratory::hdd_command("HDD ARM 7 RUBBER", wide, sizeof(wide));
-    assert(!strcmp(wide, "HDD OK") && stored_free == 0x08 && hdd_engine.free == 0x08);
-    for (const char *bad : {"HDD ARM 9 FREE", "HDD ARM 1 FREEX", "HDD ARM 1 LOOSE", "HDD ARM 1"}) {
-        laboratory::hdd_command(bad, wide, sizeof(wide));
-        assert(!strcmp(wide, "ERR HDD INVALID"));
-    }
-    laboratory::hdd_command("HDD TONE 400,5000,1000,1000,1000,1000,1000,1000", wide, sizeof(wide));
-    assert(!strcmp(wide, "HDD OK") && hdd_engine.tone_us[0] == 400 && hdd_engine.tone_us[1] == 5000);
-    for (const char *bad : {"HDD TONE 399,1000,1000,1000,1000,1000,1000,1000",
-                            "HDD TONE 5001,1000,1000,1000,1000,1000,1000,1000", "HDD TONE 1000,1000"}) {
-        laboratory::hdd_command(bad, wide, sizeof(wide));
-        assert(!strcmp(wide, "ERR HDD INVALID") && hdd_engine.tone_us[0] == 400);
-    }
     rails_up = true;
     one_iteration(tasks.at("motion"));
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
@@ -563,17 +538,14 @@ int main() {
     for (int i = 0; i < hdd::count; ++i) {
         auto &d = hdd_engine.drives[i];
         d.phase = hdd::Phase::power_lost;
-        d.rate = 493883;
-        d.duration = d.elapsed = 60000;
         hdd_engine.push_ms[i] = 2000;
     }
-    hdd_engine.free = 0xff;
     hdd_engine.beat.bpm = 999;
     hdd_engine.beat.bars = 999;
     hdd_engine.beat.step = 15984;
     laboratory::hdd_command("HDD INFO", wide, sizeof(wide));
     assert(strlen(wide) < 500 && !strcmp(wide + strlen(wide) - 2, "}}"));
-    assert(strstr(wide, "\"reversed\":255,\"free\":255,"));
+    assert(strstr(wide, "\"reversed\":255,"));
     hdd_engine = hdd::Engine{};
     rails_up = true;
     one_iteration(tasks.at("motion"));
@@ -626,13 +598,13 @@ int main() {
     service_mode::command("SVC OFF", wide, sizeof(wide));
     assert(instruments::owner() == Mode::idle);
     one_iteration(tasks.at("motion"));
-    // Panel STOP: one call stops every instrument; an HDD tone lands softly.
+    // Panel STOP: one call stops every instrument.
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "LSM OK"));
-    laboratory::hdd_command("HDD PLAY 2 100000 1000", wide, sizeof(wide));
+    laboratory::hdd_command("HDD BEAT 120 4 00008888000000000000000000000000", wide, sizeof(wide));
     assert(!strcmp(wide, "HDD OK"));
     instruments::stop_all();
-    assert(!lsm_engine.active() && hdd_engine.drives[1].phase != hdd::Phase::playing);
+    assert(!lsm_engine.active() && !hdd_engine.beat.active);
     run_until_idle();
     assert(!instruments_claimed && instruments::owner() == Mode::idle && !actuator_latched);
 

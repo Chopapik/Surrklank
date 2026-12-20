@@ -319,7 +319,7 @@ describe('Surrklank interface', () => {
     expect(start().disabled).toBe(true);
   });
 
-  it('plays HDD tones, hits and beats and shows their ESP32 state', async () => {
+  it('plays HDD hits and beats and shows their ESP32 state', async () => {
     const fetchMock = vi.mocked(fetch);
     const { socket } = renderApp();
     await establishConnection(socket);
@@ -327,15 +327,14 @@ describe('Surrklank interface', () => {
     const posted = (path: string, body: unknown) => waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
       url === path && init?.body === JSON.stringify(body))).toBe(true));
     expect(button('Uruchom rytm HDD').disabled).toBe(true); // firmware without HDD INFO
-    const zeros = Array(8).fill(0);
     const hdd: HddSnapshot = {
-      state: ['playing', 'landing', 'beat', 'fault', 'idle', 'idle', 'idle', 'idle'],
-      frequency_hz: [110, ...zeros.slice(1)], duration_ms: [2000, ...zeros.slice(1)], elapsed_ms: [500, ...zeros.slice(1)],
-      push_ms: Array(8).fill(10), reversed: 2, free: 0, beat: { active: true, bpm: 120, bars: 4, step: 17 },
+      state: ['hit', 'stopped', 'beat', 'fault', 'idle', 'idle', 'idle', 'idle'],
+      push_ms: Array(8).fill(10), reversed: 2, beat: { active: true, bpm: 120, bars: 4, step: 17 },
     };
     act(() => socket.receive(connected, idleFirmware, null, null, hdd));
-    expect(screen.getByText('Gra · 110 Hz · 500/2000 ms')).toBeTruthy();
-    expect(screen.getByText('Miękkie parkowanie')).toBeTruthy();
+    expect(screen.getByText('Uderza')).toBeTruthy();
+    expect(screen.getByText('W rytmie')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Uruchom zaznaczone HDD' })).toBeNull(); // no HDD tones
     expect(screen.getByText('Rytm gra · 120 BPM · takt 2/4')).toBeTruthy();
 
     // The coil direction comes from the ESP32 and is locked while a drive is active.
@@ -349,30 +348,6 @@ describe('Surrklank interface', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/hdd/direction' &&
       init?.method === 'PUT' && init.body === JSON.stringify({ drive: 1, reversed: true }))).toBe(true));
     expect(direction(1).value).toBe('normal'); // unchanged until the ESP32 reports it
-
-    expect(button('Uruchom zaznaczone HDD').disabled).toBe(true); // nothing selected
-    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 5' }));
-    fireEvent.click(button('Uruchom zaznaczone HDD'));
-    await posted('/api/hdd/play', { drives: [5], frequency_hz: 110, duration_ms: 2000, tone_us: Array(8).fill(5000) });
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Moc tonu HDD 5' }), { target: { value: '1500' } });
-    fireEvent.click(button('Uruchom zaznaczone HDD'));
-    await posted('/api/hdd/play', { drives: [5], frequency_hz: 110, duration_ms: 2000,
-      tone_us: [5000, 5000, 5000, 5000, 1500, 5000, 5000, 5000] });
-
-    // A drive without a rubber (stored on the ESP32) takes no hits and no beat steps.
-    const arm = (drive: number) => screen.getByRole('combobox', { name: `Gumka HDD ${drive}` }) as HTMLSelectElement;
-    expect(arm(4).value).toBe('rubber');
-    fireEvent.change(arm(4), { target: { value: 'free' } });
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/hdd/arm' &&
-      init?.method === 'PUT' && init.body === JSON.stringify({ drive: 4, free: true }))).toBe(true));
-    act(() => socket.receive(connected, idleFirmware, null, null, { ...hdd, state: Array(8).fill('stopped'), free: 8 }));
-    expect(arm(4).value).toBe('free');
-    await waitFor(() => expect(button('Uderz HDD 3').disabled).toBe(false));
-    expect(button('Uderz HDD 4').disabled).toBe(true);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 4 krok 1' }));
-    expect(screen.getByText(/nie ma gumki, więc nie gra w rytmie/).textContent).toContain('HDD 4');
-    expect(button('Uruchom rytm HDD').disabled).toBe(true);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 4 krok 1' }));
 
     const push = [10, 10, 10, 10, 10, 20, 10, 10];
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Siła HDD 6' }), { target: { value: '20' } });
@@ -417,7 +392,7 @@ describe('Surrklank interface', () => {
           highest_key: 46, devices: ['HDD 1', 'HDD 2', 'HDD 3'], voice: 'hit', rule: 'drums' },
       ],
       summary: { source_notes: 130, as_written: 100, shifted: 20, shortened: 3, omitted: { drum_sound_unmapped: 10 } },
-      ranges_hz: { FDD: '50-200', LSM: '50-500', HDD: '100-500' },
+      ranges_hz: { FDD: '50-200', LSM: '50-300' },
     };
     const fetchMock = vi.mocked(fetch);
     fetchMock.mockImplementation(async (url, init) => {
@@ -439,19 +414,19 @@ describe('Surrklank interface', () => {
     expect(screen.getByText('E1–E3')).toBeTruthy();
     const select = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
     expect([1, 2, 3].map((n) => select(`Urządzenie ${n} Drums`).value)).toEqual(['HDD 1', 'HDD 2', 'HDD 3']);
-    // A drum track lists only HDD; other tracks see who plays a device now.
+    // A drum track lists only HDD, other tracks no HDD (an HDD only hits).
     expect(Array.from(select('Urządzenie 1 Drums').options).every((option) => option.value.startsWith('HDD'))).toBe(true);
-    expect(Array.from(select('Urządzenie 1 Bass').options).some((option) => option.text === 'HDD 1 (Drums)')).toBe(true);
+    expect(Array.from(select('Urządzenie 1 Bass').options).some((option) => option.value.startsWith('HDD'))).toBe(false);
     expect(screen.getByText(/dźwięk perkusji bez HDD 10/)).toBeTruthy();
     const apply = () => screen.getByRole('button', { name: 'Zastosuj przypisanie' }) as HTMLButtonElement;
     expect(apply().disabled).toBe(true); // nothing edited
     fireEvent.change(select('Urządzenie 1 Bass'), { target: { value: 'LSM 2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Dodaj urządzenie Bass' }));
     expect(select('Urządzenie 2 Bass').value).toBe('FDD 1'); // the first device no track plays
-    fireEvent.change(select('Urządzenie 2 Bass'), { target: { value: 'HDD 5' } });
+    fireEvent.change(select('Urządzenie 2 Bass'), { target: { value: 'FDD 6' } });
     fireEvent.click(apply());
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
-      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'HDD 5'] },
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: ['LSM 2', 'FDD 6'] },
         { track: 1, devices: ['HDD 1', 'HDD 2', 'HDD 3'] }] }))).toBe(true));
     await waitFor(() => expect(screen.getByText('ręcznie')).toBeTruthy());
 
@@ -463,7 +438,7 @@ describe('Surrklank interface', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Eksportuj JSON' }));
     expect(click).toHaveBeenCalled();
     expect(JSON.parse(await exported!.text())).toEqual({
-      song: 'demo', arranger: 'A v1', tracks: [{ track: 0, name: 'Bass', devices: ['LSM 2', 'HDD 5'] }],
+      song: 'demo', arranger: 'A v1', tracks: [{ track: 0, name: 'Bass', devices: ['LSM 2', 'FDD 6'] }],
     });
 
     // Import applies tracks that match this song by index and name and skips the rest.

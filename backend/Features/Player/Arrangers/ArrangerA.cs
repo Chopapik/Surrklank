@@ -4,16 +4,17 @@ using Surrklank.Features.Player.Plan;
 
 namespace Surrklank.Features.Player.Arrangers;
 
-// Thesis variant A, rule version 1 (docs/decisions/music-player.md, "Arranger A v1 rules"):
+// Thesis variant A, rule version 2 (docs/decisions/music-player.md, "Arranger A rules"):
 // fixed rules of thumb, no device profiles. Manual overrides take their devices first,
-// then drums go to HDD 1-3 as hits, the vocal track is doubled on LSM 1 and HDD 4, and
+// then drums go to HDD 1-3 as hits, the vocal track goes to LSM 1, and
 // every other track takes the next free device of FDD 1-12, LSM 2-4, LSM 1, busiest track
 // first. A device plays one note at a time: a chord keeps its highest note (skyline) and a
-// note is cut when the next one starts.
+// note is cut when the next one starts. An HDD only hits, so only drum tracks use it.
 public sealed partial class ArrangerA : IArranger
 {
     // Raise the version whenever a rule changes, so plans and results name the rules they used.
-    public ArrangerId Id { get; } = new("A", 1);
+    // v2: the vocal is no longer doubled on HDD 4, because HDDs play no tones.
+    public ArrangerId Id { get; } = new("A", 2);
 
     // Nominal ranges set by the user for variant A, not measured (FDD in STEP pulses/s).
     // LSM stops at 300 Hz, because the firmware LSM engine refuses higher rates (CPU load).
@@ -22,7 +23,6 @@ public sealed partial class ArrangerA : IArranger
         {
             [Instrument.Fdd] = (50, 200),
             [Instrument.Lsm] = (50, 300),
-            [Instrument.Hdd] = (100, 500),
         };
 
     public IReadOnlyDictionary<Instrument, (double Min, double Max)> RangesHz => NominalRangesHz;
@@ -30,7 +30,7 @@ public sealed partial class ArrangerA : IArranger
     // Drum devices in slot order: kick, snare, hi-hat and cymbals.
     private static readonly Device[] DrumDevices =
         [new(Instrument.Hdd, 1), new(Instrument.Hdd, 2), new(Instrument.Hdd, 3)];
-    private static readonly Device[] VocalDevices = [new(Instrument.Lsm, 1), new(Instrument.Hdd, 4)];
+    private static readonly Device[] VocalDevices = [new(Instrument.Lsm, 1)];
     private static readonly Device[] TrackPool =
     [
         .. Enumerable.Range(1, 12).Select(number => new Device(Instrument.Fdd, number)),
@@ -88,6 +88,8 @@ public sealed partial class ArrangerA : IArranger
                 throw new ArgumentException($"Track {track.Name} is mapped twice");
             if (track.IsDrums && manual.Devices.Any(device => device.Instrument != Instrument.Hdd))
                 throw new ArgumentException($"Drum track {track.Name} plays only on HDD");
+            if (!track.IsDrums && manual.Devices.Any(device => device.Instrument == Instrument.Hdd))
+                throw new ArgumentException($"HDD plays only drum hits, not track {track.Name}");
             if (manual.Devices.Distinct().Count() != manual.Devices.Count)
                 throw new ArgumentException($"Track {track.Name} lists a device twice");
             foreach (Device device in manual.Devices)

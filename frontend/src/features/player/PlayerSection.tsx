@@ -11,7 +11,7 @@ import {
 } from './player.types';
 
 // Music player (docs/decisions/music-player.md): the MIDI file is read and arranged in the
-// backend (arranger A v1) and shown here; the plan is sent to the ESP32, which plays it on
+// backend (arranger A) and shown here; the plan is sent to the ESP32, which plays it on
 // its own clock. The state below comes from PLR INFO over the WebSocket.
 export function PlayerSection({ busy }: { busy: boolean }) {
   const [song, setSong] = useState<PlayerSong | null>(null);
@@ -92,7 +92,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
     <section className={sectionStyle}>
       <h2 className="text-[20px]">Odtwarzacz MIDI</h2>
       <p>Plik MIDI jest czytany jak przez syntezator i przydzielany do urządzeń przez aranżera
-        {song ? ` ${arrangerLabel(song.arranger)}` : ' A'}: perkusja na HDD 1–3 jako uderzenia, wokal na LSM 1 i HDD 4 razem,
+        {song ? ` ${arrangerLabel(song.arranger)}` : ' A'}: perkusja na HDD 1–3 jako uderzenia (HDD gra tylko perkusję), wokal na LSM 1,
         pozostałe ścieżki na FDD 1–12, potem LSM 2–4, najpierw te z największą liczbą nut.
         Po wysłaniu ESP32 gra utwór na własnym zegarze; granie potrzebuje ATX ON i wolnych instrumentów.
         Odtwarzanie nie było jeszcze sprawdzone na sprzęcie.</p>

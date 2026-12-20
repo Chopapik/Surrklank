@@ -68,7 +68,7 @@ const std::vector<Record> song = {
     {0, 110000, 500, 0, 1},    // FDD 1, 110 Hz
     {0, 7, 0, 0x12, 2},        // HDD 2 hit, strength 7
     {250, 220000, 1000, 1, 4}, // LSM 4, 220 Hz
-    {500, 440000, 60000, 2, 8} // HDD 8 tone
+    {500, 110000, 60000, 0, 8} // FDD 8, 110 Hz
 };
 
 // A new sink for each upload; a deque keeps earlier references valid.

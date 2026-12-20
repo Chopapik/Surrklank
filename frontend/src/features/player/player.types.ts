@@ -148,7 +148,7 @@ export const noteName = (key: number | null) =>
 
 export const ruleLabels: Record<string, string> = {
   drums: 'perkusja → uderzenia HDD',
-  vocal: 'wokal → LSM + HDD razem',
+  vocal: 'wokal → LSM 1',
   busiest: 'najwięcej nut najpierw',
   manual: 'ręcznie',
   skipped: 'pominięta ręcznie',
