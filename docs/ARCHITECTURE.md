@@ -6,7 +6,7 @@ service-mode, LSM and HDD hosted services. Vite is a separate development server
 and `/ws` to ASP.NET. The ESP32 is the BLE GATT server; ASP.NET is its client.
 
 Backend code is grouped under `backend/Features/`: `Connection`, `Atx`,
-`Drives`, `Diagnostics`, `Service`, `Lsm`, `Hdd`, `Firmware`, `Laboratory` and
+`Drives`, `Diagnostics`, `Service`, `Lsm`, `Hdd`, `Player`, `Firmware`, `Laboratory` and
 `Application`. Each feature owns its controller, service and
 DTOs. `Shared/Http/LocalOrigin.cs` holds the origin check reused by HTTP and
 WebSocket boundaries. The composition root remains `backend/Program.cs`.
@@ -23,16 +23,19 @@ WebSocket boundaries. The composition root remains `backend/Program.cs`.
 | `DiagnosticsService` | Send `BUS TEST ON/OFF` for `POST /api/bus-test` (`{"enabled":true}`); the UI switch lives in the service section |
 | `ServiceBenchService` | Service mode: `PUT /api/service` (`{"enabled":true}`), `POST /api/service/fdd`, `/step`, `/actuator/eep`, `/actuator/bridge`, `/led-test`, `/led-set`, `/line`, `/stop`; one short reservation per command; reads `SVC INFO` every 500 ms while the mode is on and publishes it as `service` in the `state` message |
 | `LsmService` | LSM Laboratory: `POST /api/lsm/play` (`{"motors":[1,3],"frequency_hz":220,"duration_ms":2000}`), `/stop` (`{"motor":1}`), `/stop/all`, `PUT /api/lsm/drive` (`{"drive":"wave"}` or `"full"`); one short reservation per command; reads `LSM INFO` once per BLE session and every 500 ms while a motor plays, and `LSM DRIVE` once per session and after a change, published as `lsm` (with `drive`) in the `state` message (null on firmware without LSM) |
-| `HddService` | HDD Laboratory: `POST /api/hdd/play` (`{"drives":[1,3],"frequency_hz":110,"duration_ms":2000}`), `/hit` (`{"drives":[1],"push_ms":[10,…]}`, eight strengths), `/beat` (`{"bpm":120,"bars":4,"pattern":["x...x...x...x...",…],"push_ms":[10,…]}`, eight 16-step strings), `/stop` (`{"drive":1}`), `/stop/all`, `PUT /api/hdd/direction` (`{"drive":1,"reversed":true}`); one short reservation per request; reads `HDD INFO` once per BLE session and every 500 ms while a drive is active, published as `hdd` in the `state` message (null on firmware without HDD) |
+| `HddService` | HDD Laboratory, drums only: `POST /api/hdd/hit` (`{"drives":[1],"push_ms":[10,…]}`, eight strengths), `/beat` (`{"bpm":120,"bars":4,"pattern":["x...x...x...x...",…],"push_ms":[10,…]}`, eight 16-step strings), `/stop` (`{"drive":1}`), `/stop/all`, `PUT /api/hdd/direction` (`{"drive":1,"reversed":true}`); one short reservation per request; reads `HDD INFO` once per BLE session and every 500 ms while a drive is active, published as `hdd` in the `state` message (null on firmware without HDD) |
+| `PlayerService` | Music player, the song side: `POST /api/player/song` (multipart field `file`, a MIDI file up to 1 MB) reads it with DryWetMIDI into tracks (one per channel of each track chunk, times in seconds after the tempo map) and arranges it; `PUT /api/player/mapping` (`{"overrides":[{"track":0,"devices":[["FDD 2","LSM 3"],[],["FDD 4"]]}]}`: one device list per part of the track, part 1 being the highest note of each chord and part 2 the next, drum parts kick, snare, cymbals; every device of a part plays it, `[]` leaves a part out and an empty list skips the track; a single string or `null` per part is still read, for mapping files saved before doubling) re-arranges with hand-mapped tracks and saves them to `data/player-mappings/<MIDI file name>.json` (git-ignored; no overrides deletes the file), and loading a MIDI file of the same name restores them, because the mapping is worked out by hand per song and must survive a restart or a song change. A saved track applies only while its index and name still match the file (otherwise it goes back to the arranger and is counted in `mapping_ignored`); `mapping_file` names the file in use. The player page exports the same JSON ("Eksportuj JSON", built in the browser) and imports it ("Importuj JSON": tracks matching by index and name are sent as `PUT /api/player/mapping`, which also saves them); `GET /api/player/song` returns the current one (each track with `parts`, its largest chord, 3 for drums); `GET /api/player/preview` returns the notes for the browser preview as number arrays (per track `[start s, length s, key, velocity, part]`, and the plan `[start s, length s, frequency Hz, HDD strength]`); responses name the arranger as `{"variant":"A","version":1}` and carry a `revision` raised by every song or mapping. Holds one song in memory, keeps mappings through `IPlayerMappingStore` and talks to no device |
+| `PlayerDeviceService` | Music player, the ESP32 side: `POST /api/player/upload` encodes the current plan (`PlanEncoder`) and sends it with `LoadSongUseCase` (`PLR BEGIN`, [FFF3](BLE-PROTOCOL.md#fff3-song-plan-upload) writes with a `PLR INFO` check every 4 KB, `PLR END`) under one reservation; `POST /api/player/play`, `/pause`, `/restart`, `/stop` send one `PLR` command each. Reads `PLR INFO` once per BLE session and every 500 ms while the song homes or plays, published as `player` (with `uploaded`: name, revision, arranger, notes, dropped, clipped; and `fault`, `fault_device`, `fault_error` when the song ended in error, which the UI shows as a Polish sentence) in the `state` message (null on firmware without the player). The song plays on the ESP32 clock without a reservation |
+| `PlanEncoder` | Plan to firmware records: times rounded to whole ms (a note's end is rounded on its own, so legato notes still meet), tones cut to 60 s, and tones shorter than 1 ms or notes that collide on one device after rounding dropped and counted, because the firmware refuses the whole plan otherwise |
+| `IArranger` / `ArrangerA` | Allocation algorithm, swappable (only `Program.cs` names the concrete arranger; `PlayerService` reads the shown pitch ranges from the injected one, so the page matches the plan): song in, plan out (note list with provenance: every source note is played, octave-shifted or omitted with a reason). Each arranger is named by a variant (thesis letter A, B, C) and a version kept as separate fields, shown "A v3", because results are grouped by variant. A v3 rules: drums on HDD 1-3 as hits (an HDD plays nothing else, so a melodic track mapped to HDD is refused), the vocal track (General MIDI voice programs or a name with vocal, vox, voice, lead, choir) on LSM 1, other tracks on FDD 1-12 then LSM 2-4 then LSM 1, busiest first, device N of a track plays the N-th highest note of each chord (one device = skyline; `NoteParts` numbers the parts for the arranger and the preview), nominal ranges FDD 50-200, LSM 50-300 Hz (the firmware LSM limit). Rules and reasons: `docs/decisions/music-player.md` |
 | `LaboratoryService` | Validate stop requests and exchange Laboratory commands |
 | `PlayLaboratoryBatchUseCase` | Validate, prepare, await readiness and commit an FDD batch |
 | `LaboratoryState` | Merge FFF2 device telemetry and FFF1 snapshots; invalidate lost state |
 | `ApplicationStateService` | Combine feature snapshots for HTTP and WebSocket responses |
 | `FirmwareService` | Start/stop the background job and retain the device reservation |
-| `FirmwareUpdateUseCase` | Coordinate preparation, build, transfer, reboot and image verification |
+| `FirmwareUpdateUseCase` | Coordinate preparation, build, USB upload and image verification |
 | `FirmwareJobState` | Own job snapshots, progress events and maintenance logs |
 | `PlatformIoToolchain` | Enumerate CP2102 ports and execute PlatformIO builds/USB uploads |
-| `BleOtaService` | Transfer the image using Espressif's official BLE OTA profile |
 | `StateService` | Wake browser WebSocket senders when snapshots change |
 
 `GET /api/connection` returns an on-demand `ApplicationDto` with `connection`
@@ -99,10 +102,9 @@ workflow tests; there is no persistence repository in this application.
 
 `FirmwareService` retains the reservation after returning HTTP 202. It runs
 `FirmwareUpdateUseCase` inside the background job and releases the reservation
-during cleanup. For USB the use case releases BLE before PlatformIO upload;
-for BLE OTA it uses the existing session and the official OTA profile. Both
-require physical-isolation confirmation. See [firmware operation](FIRMWARE.md)
-for the update sequence and uncertain outcomes.
+during cleanup. The use case releases BLE before the PlatformIO USB upload and
+reconnects to verify the image. Firmware is flashed over USB only; see
+[firmware maintenance](FIRMWARE.md#maintenance-and-verification).
 
 ## Laboratory batches
 
@@ -160,18 +162,21 @@ The main entry points; the feature table above lists the rest.
 | `POST /api/laboratory/stop` | Stop and park one FDD |
 | `POST /api/laboratory/stop/all` | Stop and park all FDDs |
 | `GET /api/firmware/ports` | Available CP2102 ports |
-| `POST /api/firmware/usb`, `POST /api/firmware/ota` | Start a firmware job |
+| `POST /api/firmware/usb` | Start a USB firmware job |
 | `WS /ws` | `state` / `laboratory` snapshots and connection actions |
 
-Firmware requests require `{"isolatedHardwareConfirmed":true}`; USB also needs
+Firmware requests require `{"isolatedHardwareConfirmed":true}` and
 `"port":"<selected CP2102 port>"`. Local-origin checks apply to mutating HTTP
 requests and browser WebSockets. See [request and state flow](#request-and-state-flow) and the
 [BLE application protocol](BLE-PROTOCOL.md).
 
 ## Current limits
 
-FDD, LSM and HDD Laboratory playback are implemented; MIDI playback is not.
-HDD playback has not run on hardware yet.
+FDD, LSM and HDD Laboratory playback are implemented. The music player reads,
+arranges, uploads and plays MIDI files; it has not run on hardware, sends no
+per-note reports and does not use the panel buttons yet.
+HDD hits and beats sound good by ear in user tests; they are not measured. HDDs
+play no tones.
 Remote panel PREV/PLAY/NEXT presses arrive as FFF2 type 6 and are dropped
 until a MIDI player consumes them; `AtxService` turns `ERR PANEL` into a
 "panel not connected" message.
@@ -179,14 +184,14 @@ Drives on two PCB FDD modules home and play (user report, see the
 [bring-up state](FIRMWARE.md#bring-up-chain-test)); electrical levels, pulse
 accuracy and other drive models remain unverified.
 The app has no manual firmware-cancel command. FFF2 delivery is not acknowledged by the
-application, so an isolated final ATX/firmware event can remain unseen until reconnect.
+application, so an isolated final ATX event can remain unseen until reconnect.
 The backend reconciles detected sequence gaps and explicit ATX commands with a
 one-shot INFO request; it does not poll ATX periodically. Physical ATX output
 voltage is not measured; PWR_OK is the supply's own rail-good signal.
-Drives, Diagnostics, Service, LSM and HDD failure paths (busy reservation, refused
+Drives, Diagnostics, Service, LSM, HDD and player device failure paths (busy reservation, refused
 or failed `FDD SELECT`, `SVC`, `LSM` or `HDD` commands, a beat refused after the old one stopped, refused bus test, missing INFO
 fields on older firmware) have no automated C# tests; `backend/checks/` covers
-only the state decoder, timing replay and the OTA sender.
+only the state decoder and timing replay.
 
 ## Timing correspondence
 

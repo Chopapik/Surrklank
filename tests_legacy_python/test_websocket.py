@@ -26,7 +26,7 @@ class WebSocketTests(unittest.TestCase):
             self.assertEqual(client.post("/api/firmware/usb", json={}).status_code, 400)
             self.assertEqual(
                 client.post(
-                    "/api/firmware/ota",
+                    "/api/firmware/usb",
                     json={"isolatedHardwareConfirmed": True},
                     headers={"Origin": "https://other.example"},
                 ).status_code,

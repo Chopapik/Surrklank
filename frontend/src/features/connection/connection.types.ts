@@ -15,11 +15,6 @@ export type ConnectionAction = 'connect' | 'disconnect' | 'ping';
 export const deviceInfoSchema = z.object({
   identity: z.string(),
   version: z.string(),
-  slot: z.number(),
-  trial: z.boolean(),
-  ota: z.string(),
-  received: z.number(),
-  error: z.number(),
   reset_reason: z.number(),
   interval_us: z.number().optional(),
   latency: z.number().optional(),
@@ -44,12 +39,6 @@ const connectionEventSchema = z.object({
 });
 export type ConnectionEvent = z.infer<typeof connectionEventSchema>;
 
-const deviceFirmwareSchema = z.object({
-  stage: z.string(),
-  received: z.number(),
-  error: z.number(),
-});
-
 export const connectionSnapshotSchema = z.object({
   state: connectionStatusSchema,
   connected: z.boolean(),
@@ -64,7 +53,6 @@ export const connectionSnapshotSchema = z.object({
   atx_on: z.boolean().nullable().optional().default(null),
   subscribed: z.boolean().optional().default(false),
   operation: z.string().nullable().optional().default(null),
-  device_firmware: deviceFirmwareSchema.nullable().optional().default(null),
   // Measured main rails, unlike atx_on (the GPIO19 request).
   pwr_ok: z.boolean().nullable().optional().default(null),
   // DRV8833 ULT mask, bit k = actuator module k / 4 + 1, slot M(k % 4 + 1); null while the bus is not live.

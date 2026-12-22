@@ -5,7 +5,6 @@ import {
   firmwarePortsKey,
   firmwareStatusKey,
   initialFirmware,
-  type FirmwareTransport,
   type SerialPort,
 } from './firmware.types';
 
@@ -31,7 +30,7 @@ export function useFirmware() {
     staleTime: Infinity,
   });
   const upload = useMutation({
-    mutationFn: (transport: FirmwareTransport) => startFirmwareUpload(transport, selectedPort),
+    mutationFn: () => startFirmwareUpload(selectedPort),
     retry: false,
     onError: (error) => setUploadError(error.message),
   });
@@ -43,10 +42,10 @@ export function useFirmware() {
     );
   }, [ports]);
 
-  function requestUpload(transport: FirmwareTransport) {
+  function requestUpload() {
     if (!window.confirm(isolationQuestion)) return;
     setUploadError(null);
-    upload.mutate(transport);
+    upload.mutate();
   }
 
   return {

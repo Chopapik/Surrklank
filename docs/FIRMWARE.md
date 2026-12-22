@@ -3,7 +3,7 @@
 ## Build and dependencies
 
 Firmware uses PlatformIO `espressif32@6.12.0` with ESP-IDF 5.5. It does not use
-Arduino. Espressif's `ble_conn_mgr`, `ble_services` and `ble_ota_raw` components
+Arduino. Espressif's `ble_conn_mgr` and `ble_services` components
 are pinned to commit `5fbb2597b88f21ec41e952f81292ccd6ae569761` in
 `firmware/src/idf_component.yml`. Component-manager downloads are generated
 dependencies, not application source.
@@ -18,9 +18,9 @@ compiler (`c++`), against GPIO/FreeRTOS/ESP-IDF stubs where needed, and runs
 the matching `*_test.cpp` or embedded checks. `firmware/dependencies.lock`
 records the component versions the build resolved. These commands
 build/check locally and do not connect to a physical ESP32.
-Physical USB or BLE OTA upload is a separate, explicitly authorized action.
+Physical USB upload is a separate, explicitly authorized action.
 
-`main.cpp` initializes ATX output before NVS, BLE and OTA. `atx_power.cpp`
+`main.cpp` initializes ATX output before NVS and BLE. `atx_power.cpp`
 initializes GPIO19 LOW, samples/debounces the GPIO13 button and owns the
 maintenance lock. `ble_connection.cpp` advertises `EM-MIDI-IDF` through the
 official connection manager and implements FFF1 commands and FFF2 state
@@ -28,76 +28,36 @@ notifications. See [BLE application protocol](BLE-PROTOCOL.md). The application
 requests 251-byte BLE Data Length Extension and a 15 ms connection interval;
 actual link parameters are observed, not assumed.
 
-`ota_update.cpp` connects the official OTA profile to ESP-IDF flash and boot
-APIs. Completed sectors enter a bounded FreeRTOS queue; flash writes happen
-outside the BLE callback. A static 64 KiB buffer batches sequential writes at
-erase-block boundaries. Session epochs discard queued data from an aborted
-transfer. Queue/window sizes bound memory use. An incomplete transfer is
-aborted on disconnect or timeout without selecting it for boot.
-
-## Official BLE OTA transport
-
-Service `0x8018` uses receive-firmware characteristic `0x8020` and command
-characteristic `0x8022`. The backend subscribes to both notification streams
-before START. The 20-byte command includes a little-endian opcode (START `1`,
-STOP `2`), firmware size for START and CRC16-XMODEM at bytes 18–19. The command
-ACK reports acceptance and the receiver's sector window. Firmware packets carry
-sector index, packet sequence and data; the final packet of a sector contains
-its CRC16-XMODEM. Sectors contain at most 4096 firmware bytes, with official
-sector receipts. The sender introduces no separate data or credit protocol.
-
-The sender uses one sector in flight, awaiting its receipt before sending the
-next. This bounds receiver queue pressure during flash erase/write stalls.
-After each full 64 KiB group it waits one second before the next group.
-This pacing is not an acknowledgment of committed flash; final ready/identity
-verification remains mandatory. SimpleBLE 1.2.0
-reports the write-without-response payload length on macOS. Other platforms
-use a 20-byte payload until their native behavior is verified; their OTA
-throughput is unknown. An ACK means a sector was accepted into the application
-queue, not written to flash. FFF2 and FFF1 INFO report committed flash bytes
-and the same `idle`/`writing`/`ready`/`failed` stage mapping.
-
 ## Maintenance and verification
 
-Before either upload, the client must confirm physical isolation: USB power
-only, with ATX and register/instrument wiring disconnected. The backend
-reserves the BLE device for the entire job, including work after HTTP 202.
-On a connected ATX-capable image it sends `ATX PREPARE`, reads INFO and requires
-OFF. The firmware also forces OFF at OTA START; ON commands and button presses
-remain blocked until ESP32 restart, including after a failed transfer. An
+Firmware is flashed over USB only, because BLE OTA was unreliable and kept a
+static 64 KiB flash buffer plus a queue and task in RAM. The partition table
+has one `factory` application (2 MiB), the 1 MiB `song` data partition
+(subtype 0x40) for the music player's notes, and no `otadata`, so there is no rollback or trial image; a bad image
+is fixed by flashing again over USB. The old `otadata` range 0xd000–0xf000
+stays unused, because NVS must keep its offset and size to keep stored drive
+settings.
+
+Before upload, the client must confirm physical isolation: USB power only, with
+ATX and register/instrument wiring disconnected. The backend reserves the BLE
+device for the entire job, including work after HTTP 202. On a connected
+ATX-capable image it sends `ATX PREPARE`, reads INFO and requires OFF; ON
+commands and button presses then remain blocked until ESP32 restart. An
 unreachable device or older image cannot be switched off over BLE; physical
 isolation is essential. See [wiring](WIRING.md) and [ownership](ARCHITECTURE.md).
 
-USB provisioning selects a CP2102 port, releases the BLE connection and runs
-PlatformIO's upload target, writing bootloader, partition table and application.
-BLE OTA builds the current application and transfers it to the inactive slot.
-The sender waits for ESP32 flash `ready` (15 s deadline on subscribed FFF2),
-then reads one FFF1 INFO snapshot to verify `ready` and zero error. If the event
-is missing but the link remains usable, it attempts one INFO reconciliation
-with a fresh 10 s cancellation budget. A known flash error fails the job; an
-unresolved result is `uncertain` and the image is never resent automatically.
-If a sector-receipt timeout occurs after the device has finished flashing,
-one INFO reconciliation checks `ready`, zero error and the complete image byte
-count before proceeding to reboot. A missing receipt alone does not prove that
-flash failed; incomplete or unconfirmed results do not trigger image replay.
-An older image without FFF2 notifications uses bounded legacy ready reads for
-its first update.
-
-After BLE flash validation, the backend requests REBOOT. Both upload modes
-reconnect and compare the running image identity with the image that was
-written, verify a PING/PONG exchange, and confirm any trial image before
-reporting `complete`. USB reads the identity back from `firmware.bin` after the
-upload, because the upload target rebuilds and relinks before it flashes, so
-the earlier build sha no longer describes the device. Progress reaching 100%
-alone is not success. The ESP-IDF partition table has `ota_0`, `ota_1` and
-`otadata` with rollback enabled; an unconfirmed trial rolls back after 60
-seconds. If both application slots are unusable, physical USB recovery is
-required. The accepted BLE transfer target is at most 60 seconds, not a
-guarantee on every host or radio link.
+The job selects a CP2102 port, releases the BLE connection, builds and runs
+PlatformIO's upload target, writing bootloader, partition table and
+application. It then reconnects, compares the running image identity (INFO
+`identity`, the ELF SHA-256) with the image that was written and verifies a
+PING/PONG exchange before reporting `complete`. The identity is read back from
+`firmware.bin` after the upload, because the upload target rebuilds and relinks
+before it flashes, so the earlier build sha no longer describes the device.
+Progress reaching 100% alone is not success.
 
 The browser has no manual upload-cancel action. Closing it does not cancel the
 server job. Shutdown cancels owned work; a cancelled or failed operation must
-be inspected before retry because boot selection may already be committed.
+be inspected before retry because the flash may be partly written.
 Native SimpleBLE calls may not stop immediately when a cancellation token
 expires. The reservation stays owned until an in-flight call returns; it is
 never released by a wrapper timeout while native work continues.
@@ -107,34 +67,34 @@ system temporary directory's `surrklank-idf/`. Firmware does not enable Secure
 Boot, flash encryption, signed-image authorization or anti-replay protection,
 and does not change eFuses. Private legacy signing keys remain outside Git.
 Maintenance is rejected while any instrument plays (the ATX lock in
-[Firmware layers](#firmware-layers)); OTA START also checks this firmware lock.
-Stop and finish parking before maintenance.
+[Firmware layers](#firmware-layers)). Stop and finish parking before maintenance.
 
 ## Firmware layers
 
-The firmware has three layers, so a new mode (the future Music player) reuses
+The firmware has three layers, so a new mode (the Music player) reuses
 the instruments instead of copying their checks:
 
 | Layer | Files | Owns |
 |---|---|---|
-| Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`) | FFF1 text to instrument calls and back to the reply text |
-| Instruments | `instruments.cpp` over `fdd_engine`, `lsm_engine`, `hdd_engine`, `service_bench` | the engines, the start gate, the instruments owner, the ATX lock, stored drive settings, FDD reports and history |
-| Platform | `motion_bus.cpp`, `atx_power`, `ble_connection`, `ota_update`, `drive_settings`, `led_boards` | 595/165 bus, motion task, bus power, ULT faults, LEDs, BLE, OTA |
+| Modes | `laboratory_mode.cpp` (`LAB`, `LSM`, `HDD`), `service_mode.cpp` (`SVC`, `BUS TEST`), `player_mode.cpp` (`PLR`, FFF3 upload) | FFF1 text to instrument calls and back to the reply text; the player also keeps the song plan in the `song` flash partition |
+| Instruments | `instruments.cpp` over `fdd_engine`, `lsm_engine`, `hdd_engine`, `song_sequencer`, `service_bench` | the engines, the song sequencer, the start gate, the instruments owner, the ATX lock, stored drive settings, FDD reports and history |
+| Platform | `motion_bus.cpp`, `atx_power`, `ble_connection`, `drive_settings`, `led_boards` | 595/165 bus, motion task, bus power, ULT faults, LEDs, BLE |
 
 - Calls go down only: modes call `instruments::`, never an engine, because a
   second copy of the start gate in another mode would drift from the first.
-  The motion task calls the instrument hooks (`tick_fdd`, `tick_actuators`,
-  `after_pass`) each pass.
+  The motion task calls the instrument hooks (`tick_song`, `tick_fdd`,
+  `tick_actuators`, `after_pass`) each pass.
 - The start gate (`instruments.cpp`) needs a live bus, no bring-up test, a
   mode that may own the instruments, no ULT fault on an LSM slot, and the ATX
   lock. Stops pass no gate and work in any mode.
-- One owner at a time: `idle`, `laboratory`, `player` (reserved, unused) or
-  `service`. Laboratory owns while something plays and returns to `idle` when
-  every instrument is idle; Service owns from `SVC ON` to `SVC OFF`, bus power
+- One owner at a time: `idle`, `laboratory`, `player` or `service`.
+  Laboratory owns while something plays and returns to `idle` when every
+  instrument is idle; the player owns from its start until the song is over and
+  its drives are parked, rests included; Service owns from `SVC ON` to `SVC OFF`, bus power
   loss or BLE disconnect.
-- Every start (FDD BEGIN, LSM PLAY, HDD PLAY/HIT/BEAT) claims the ATX
+- Every start (FDD BEGIN, LSM PLAY, HDD HIT/BEAT) claims the ATX
   instruments lock and it ends only when every instrument is idle, so ATX OFF
-  and OTA preparation wait for the last tone of any instrument.
+  and maintenance preparation wait for the last tone of any instrument.
 - `motion::Guard` is one recursive lock over everything the motion task
   touches, because service mode composes several instrument calls under one
   guard for a whole command.
@@ -377,9 +337,6 @@ measurement. Those cadence observations were made with shorter frames and do
 not carry over to the 72-bit PCB frame; repeat them on the modules. Other drives and disconnected-sensor
 faults have not been exercised physically. Keep ATX OFF during uploads.
 
-References: [Espressif BLE OTA example](https://github.com/espressif/esp-iot-solution/tree/5fbb2597b88f21ec41e952f81292ccd6ae569761/examples/bluetooth/ble_profiles/ble_ota),
-[ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-reference/system/ota.html).
-
 ### Service mode
 
 Service mode is a deliberate bring-up tool: the user drives module outputs by
@@ -468,7 +425,7 @@ at the same time.
   shaft one way for its whole duration and there is no homing or position.
 - `LSM PLAY <mask> <mHz> <ms>` starts every chosen motor together at one
   frequency (1–300 Hz, 1–60000 ms); a playing motor restarts. It is refused without
-  a live bus, in service mode, during BUS TEST or OTA preparation
+  a live bus, in service mode, during BUS TEST or maintenance preparation
   (`ERR LSM BUSY`), and when a
   chosen slot reads ULT LOW (`ERR LSM FAULT`), which also catches an actuator
   branch with no module connected, but not a module missing at the end of the
@@ -523,32 +480,29 @@ of `actuator::hdd_slot`, one DRV8833 bridge each
 [BLE-PROTOCOL.md](BLE-PROTOCOL.md#fff1-commands-and-replies). Nothing in this
 section is measured yet. User observations (2026-12-18): arms move with a
 700 ms push (a stiff rubber only ticks, a loose one lets the arm run to the far
-stop), and hits and beats play without faults. Pitch, loudness, the soft
-landing and coil heating are still design assumptions.
+stop), and hits and beats play without faults. Loudness and coil heating are
+still design assumptions.
 
+- **An HDD is a drum only: it hits and plays beats, never a tone**, because
+  there is no position sensor. A tone needs a free arm swinging around the
+  middle, and open loop it always ran to one end and buzzed there (user tests
+  2026-12-20, rubber, platter and latch magnet removed, two-way pushes and
+  balance tried). Tones would need a centring spring or a position sensor.
 - The coil only pushes the arm away from its parking stop. A rubber band pulls
   it back whenever the coil lets go, so the arm parks by itself on STOP, a
-  fault or power loss. There is no position sensor, and without the rubber
-  the arm would drift during a tone with nothing to hold or park it.
+  fault or power loss.
 - **Coil direction** (`HDD DIR`) is set per drive, because the coil wires may
   be crimped either way round: normal pushes with the bridge forward, reversed
   with it in reverse. `drive_settings.cpp` keeps it in NVS (key
   `hdd_reversed`) and stores it before it takes effect. It is refused while any
   FDD, LSM or HDD is active, because the flash write stalls the motion task.
   Service mode ignores it and drives the raw bridge.
-- **Tone** (`HDD PLAY`, 1–500 Hz, up to 60 s): one push per period, then coast.
-  The arm should be too slow to fall all the way between pushes; very low notes
-  may still knock.
-- **A tone lands softly**, because the thud of the rubber is wanted only in
-  rhythm. Pushes shrink over the last 200 ms (half of a tone shorter than
-  400 ms), then the bridge brakes for 300 ms: the shorted coil slows the falling
-  arm without supply current. STOP does the same from that moment. A PWR_OK
-  loss and a driver fault cannot, so they may thud; ATX OFF waits for the
-  landing (ATX lock).
 - **Hit** (`HDD HIT`): one push, then the bridge coasts without braking and the
   rubber slams the arm into its stop. Push time per drive (`HDD PUSH`, 1–2000 ms,
   10 ms after a restart, not stored) sets the loudness; it is time, not a
   measured distance, so drives differ and a long push may reach the far stop.
+  A music-player hit has a strength of 1–10 tenths of that push (MIDI
+  velocity), at least 1 ms; the rest after it is as long as that push.
 - **Beat** (`HDD BEAT`, 1–999 BPM, 1–999 bars of 16 steps): timed on the ESP32,
   because BLE delays would make the rhythm uneven. Steps lie on an absolute
   grid, so rounding does not drift, and late steps are skipped, not played as
@@ -557,25 +511,99 @@ landing and coil heating are still design assumptions.
   and BPM in the browser only; they use HDD 1–4, because module 2 (HDD 5–8)
   still has an intermittent ULT fault.
 - Coil heat limits: the DRV8833 modules have no current limit and the coil
-  resistance is not measured. A tone pushes for at most half a period and
-  5 ms. After a hit the coil rests as long as it was pushed: an earlier `HDD HIT`
+  resistance is not measured. After a hit the coil rests as long as it was pushed: an earlier `HDD HIT`
   is refused and an earlier beat step is skipped, so the coil is on at most
   half the time. The input ranges are wide on purpose, because the useful push
   lengths are found by testing; 2000 ms equals the service-mode bridge limit,
   so one command cannot leave a coil on for good. Nothing limits the total heat
-  of a long beat or of repeated tones and hits: feel the coil during tests.
-- A drive does one thing at a time: a hit or beat on a drive that plays a tone,
-  and a tone on a beat drive, reply `ERR HDD BUSY`. A new beat replaces the old.
-- Each coil change rewrites the actuator frame (about 0.3 ms), so independent
-  tones may add up to 500 Hz (`ERR HDD LOAD` above), about 30 % of CPU1 by
-  estimate. Drives started together share their edges and count once. LSM load
-  is not part of this limit.
+  of a long beat or of repeated hits: feel the coil during tests.
+- A drive does one thing at a time: a hit on a drive that is still hitting or
+  resting, and a beat on a drive that is hitting, reply `ERR HDD BUSY`. A new
+  beat replaces the old.
 - Starts need a live bus, no service mode, no BUS TEST and no ULT fault on the
   chosen slots; `SVC ON` is refused while a drive is active. One fault stops both
   HDDs of a slot; ULT is ignored for 5 ms after a drive wakes its slot (see the
   ULT read), but not for the other drive if it was already awake. The panel STOP button stops every HDD.
 - `HDD INFO` returns one list per field, because eight objects would not fit the
   512-byte reply; the backend reads it every 500 ms while a drive is active.
+
+## Music player sequencer
+
+`song_sequencer.cpp` (instruments layer, platform independent) plays a note
+list on the ESP32 clock: each record is start, length, instrument, device,
+voice (FDD or LSM tone, HDD hit) and value (mHz, or hit strength 1–10). The backend
+arranges the MIDI file (docs/decisions/music-player.md) and uploads the plan
+over [FFF3](BLE-PROTOCOL.md#fff3-song-plan-upload); `player_mode.cpp` (modes
+layer) decodes it with `song_plan.cpp` and turns the `PLR` commands into
+`instruments::song_*` calls. `PLR BEGIN` first calls `song_unload`, which is
+refused while the song plays or pauses, because the sequencer reads the notes
+in place.
+
+- The notes live in the 1 MiB `song` flash partition (16 bytes a note, at most
+  65536), because a dense MIDI file arranges to over 10000 notes and the heap
+  has no single free block that large. The decoder hands 256 notes (one 4 KiB
+  sector) at a time to `player_mode.cpp`, which erases that sector and writes
+  it, so RAM holds one block, not the song. After `PLR END` the partition is
+  memory-mapped and the sequencer reads it through the flash cache; the mapping
+  is dropped before the next upload, because writes under a live mapping could
+  leave stale notes in the cache.
+- Every sector erase and write (about 50 ms) pauses code running from flash on
+  both cores, so an upload may stall a Laboratory tone or HDD beat; the song
+  itself never plays during an upload. A failed erase or write ends the upload
+  with `ERR PLR STORAGE`.
+- The song still counts as gone after a reset: the firmware does not reload
+  the partition at boot, because the backend would not know which plan is on
+  the ESP32.
+
+- A plan is refused as a whole before it plays: unsorted starts, a device out of
+  range, a hit on anything but HDD or a tone on an HDD, a value outside the
+  engines' limits (FDD and LSM 1–300 Hz, strength 1–10), a tone of 0 or over 60000 ms, or
+  two notes at once on one device. A note may start exactly when the last ends.
+  The sequencer reads these limits and the device counts from the engine headers
+  (`fdd::max_rate_mhz`, `lsm::count`, `hdd::max_strength`, …), because a copy
+  would drift and refuse notes the engine could play.
+- Start: `song_play` passes the start gate as `player` and claims the ATX lock.
+  Every FDD of the song homes once as one batch (`Engine::prepare_song`, the
+  Laboratory preparation with its TRACK0 checks); when all are ready, `hold`
+  makes them song drives and the first notes go out in the same pass. A failed
+  homing parks the others and the song ends in `error`.
+- FDD notes: `Engine::note` plays a holding drive or retunes a playing one
+  without homing, because homing before each note would delay every note: leg,
+  position and direction stay, the next pulse comes within one new period but
+  never inside the DIR guard. A note has no duration in the engine; the
+  sequencer ends it with `rest`. A note that starts as the last one ends
+  retunes the drive instead of resting in between, so legato keeps SELECT.
+- FDD SELECT is asserted only while a note sounds (and during parking), so the
+  drive LED shows when it plays; after a rest a drive gets SELECT 2 ms before
+  its first STEP, a lead that is not measured. A drive that rests from a high
+  rate ramps up again like a Laboratory tone.
+- LSM tones start with the note's length and end by themselves; HDD hits use
+  the strength. An
+  engine that refuses a note (for example an HDD hit inside its rest time) is
+  counted in `refused` and the song goes on; a note that has fully passed
+  because of late work is counted too, never played late.
+- Pause silences every note; FDD keep SELECT and their heads stay, the clock
+  stops, the instruments and ATX stay claimed. Resume restarts the notes that
+  were sounding for their remaining length, FDD without the select lead. PREV
+  (`song_restart`) goes back to the start without parking. STOP, the panel STOP
+  and the song end silence everything and park the song's FDD at TRACK0;
+  bus power loss ends the song in `error`.
+- A song that ends in `error` keeps the reason for `PLR INFO` until the next
+  load or play: `homing` (a drive failed while homing, or the batch lease ran
+  out), `hold`, `drive` (a song drive failed while playing) or `power`, with the
+  first failed FDD and its engine error, read before parking because parking
+  replaces the drive's error. PLAY from `error` homes and starts again.
+- The song's next start or end is part of the motion task's next deadline.
+  Per-note FFF2 reports, panel buttons and the OLED player area come later.
+
+Host tests: `test_song_plan.py` (CRC-32, decoding in any chunk size, the
+exact bytes of the backend encoder test, lost-write, size, checksum and format
+refusals), `test_song_sequencer.py` (validation, legato, rests, pause,
+resume, PREV, STOP, homing and FDD failures, refused and late notes),
+`test_fdd.py` (song mode of the FDD engine with a simulated head), and
+`test_instruments.py` (player ownership, the ATX lock through rests and
+`song_unload` refused while the song plays).
+Nothing of the player has run on hardware.
 
 ## Remote panel
 

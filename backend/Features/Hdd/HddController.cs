@@ -9,14 +9,6 @@ namespace Surrklank.Features.Hdd;
 [Route("api/hdd")]
 public sealed class HddController(HddService hdd) : ControllerBase
 {
-    [HttpPost("play")]
-    public Task<IActionResult> PlayAsync(HddPlayRequestDto request, CancellationToken cancellation) =>
-        ValidDrives(request.Drives) &&
-        request.FrequencyHz is >= HddService.MinFrequencyHz and <= HddService.MaxFrequencyHz &&
-        request.DurationMs is >= 1 and <= HddService.MaxDurationMs
-            ? RunAsync(() => hdd.PlayAsync(request.Drives, request.FrequencyHz, request.DurationMs, cancellation))
-            : Invalid("Choose HDD 1-8, 1-500 Hz and 1-60000 ms");
-
     [HttpPost("hit")]
     public Task<IActionResult> HitAsync(HddHitRequestDto request, CancellationToken cancellation) =>
         ValidDrives(request.Drives) && ValidPush(request.PushMs)

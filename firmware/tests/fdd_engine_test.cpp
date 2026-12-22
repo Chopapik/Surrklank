@@ -63,7 +63,91 @@ struct Simulation {
             tick();
     }
 };
+
+// Music player: home once, then notes play, retune and rest without re-homing;
+// SELECT shows only while a note sounds or while paused.
+void song_mode() {
+    Simulation sim;
+    auto &d = sim.engine.drives[0];
+    auto &state = d.state;
+    const fdd::Frame select = fdd::output_mask(0, fdd::default_select);
+    auto selected = [&] { return !(sim.engine.outputs() & select); };
+    sim.position[0] = 30;
+    assert(sim.engine.prepare_song(0xF0000001u, 1, sim.now));
+    assert(!sim.engine.hold(0xF0000001u, sim.now)); // still homing
+    for (int i = 0; i < 30000 && !sim.ready(1); ++i)
+        sim.tick();
+    assert(sim.ready(1) && sim.position[0] == 0);
+    assert(sim.engine.hold(0xF0000001u, sim.now));
+    assert(state.phase == fdd::Phase::holding && !sim.engine.pending && sim.engine.busy());
+    assert(!selected()); // silent between notes: SELECT released
+    assert(!sim.engine.note(0, 100000, sim.now) && !sim.engine.note(1, 999, sim.now));
+    assert(!sim.engine.note(2, 100000, sim.now)); // not a song drive
+
+    // First note: SELECT now, the first STEP after the select lead, no duration end.
+    assert(sim.engine.note(1, 100000, sim.now));
+    assert(state.phase == fdd::Phase::playing && selected());
+    const unsigned before = sim.played[0];
+    sim.run(1500);
+    assert(sim.played[0] == before); // select lead (2 ms)
+    sim.run(1000000);
+    assert(state.phase == fdd::Phase::playing && state.error == fdd::Error::none);
+    assert(sim.played[0] - before >= 95 && sim.played[0] - before <= 101); // 100 Hz for 1 s
+    const int position = sim.position[0];
+    assert(position > 0);
+
+    // Retune while playing: no homing, the head keeps going from where it is.
+    assert(sim.engine.note(1, 200000, sim.now));
+    const unsigned retuned = sim.played[0];
+    sim.run(500000);
+    assert(state.phase == fdd::Phase::playing);
+    assert(sim.played[0] - retuned >= 90 && sim.played[0] - retuned <= 105); // 200 Hz for 0.5 s
+    assert(state.position >= 0 && state.position <= 70);
+
+    // Rest: silent, SELECT released, head stays; the next note continues from there.
+    sim.engine.rest(1, false, sim.now);
+    sim.run(1000);
+    const int resting = sim.position[0];
+    const unsigned rested = sim.played[0];
+    sim.run(300000);
+    assert(state.phase == fdd::Phase::holding && !selected());
+    assert(sim.played[0] == rested && sim.position[0] == resting);
+    assert(sim.engine.note(1, 150000, sim.now));
+    sim.run(100000);
+    assert(sim.played[0] > rested && state.phase == fdd::Phase::playing);
+
+    // Pause keeps SELECT; resume starts at once (no select lead).
+    sim.engine.rest(1, true, sim.now);
+    sim.run(1000);
+    assert(state.phase == fdd::Phase::holding && selected());
+    const unsigned paused = sim.played[0];
+    assert(sim.engine.note(1, 150000, sim.now));
+    sim.run(1000);
+    assert(sim.played[0] == paused + 1);
+
+    // Stop parks at TRACK0 with SELECT, as in the Laboratory.
+    sim.engine.stop(1, sim.now);
+    for (int i = 0; i < 30000 && state.phase != fdd::Phase::parked; ++i)
+        sim.tick();
+    assert(state.phase == fdd::Phase::parked && sim.position[0] == 0 && !sim.engine.busy());
+    assert(!sim.engine.note(1, 100000, sim.now)); // a new song homes again
+
+    // A retune right after a DIR change keeps the direction guard.
+    Simulation guard;
+    assert(guard.engine.prepare_song(7, 1, guard.now));
+    for (int i = 0; i < 30000 && !guard.ready(1); ++i)
+        guard.tick();
+    assert(guard.engine.hold(7, guard.now));
+    assert(guard.engine.note(1, 100000, guard.now));
+    auto &g = guard.engine.drives[0];
+    while (!g.state.toward_zero)
+        guard.tick(); // 70 outward pulses, then the turn
+    assert(guard.engine.note(1, 300000, guard.now));
+    assert(g.due >= g.guard && g.guard > guard.now);
+    std::puts("fdd song mode ok");
+}
 int main() {
+    song_mode();
     // High-rate profiles complete repeated sensor-confirmed traverses and still
     // fault at the existing return limit when TRACK0 disappears during playing.
     for (uint32_t rate : {200000u, 300000u}) {

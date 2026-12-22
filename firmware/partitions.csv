@@ -1,6 +1,9 @@
 # Name, Type, SubType, Offset, Size
+# 0xd000-0xf000 held otadata and stays unused, because NVS must keep its
+# offset and size to keep the stored drive settings.
+# song: the uploaded song plan (16-byte notes, docs/FIRMWARE.md#music-player-sequencer),
+# in flash because the heap has no room for long songs.
 nvs,data,nvs,0x9000,0x4000
-otadata,data,ota,0xd000,0x2000
 phy_init,data,phy,0xf000,0x1000
-ota_0,app,ota_0,0x10000,0x1e0000
-ota_1,app,ota_1,0x1f0000,0x1e0000
+factory,app,factory,0x10000,0x200000
+song,data,0x40,0x210000,0x100000

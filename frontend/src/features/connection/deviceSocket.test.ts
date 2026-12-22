@@ -18,7 +18,7 @@ describe('device state contract', () => {
   it('accepts older snapshots and normalizes optional state fields', () => {
     const parsed = parseDeviceStateMessage(JSON.stringify(message()));
     expect(parsed?.connection).toMatchObject({
-      atx_on: null, operation: null, subscribed: false, device_firmware: null,
+      atx_on: null, operation: null, subscribed: false,
     });
     expect(parsed?.connection.connected).toBe(true);
   });

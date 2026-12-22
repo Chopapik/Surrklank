@@ -1,6 +1,5 @@
 #include "ble_connection.h"
 #include "atx_power.h"
-#include "ota_update.h"
 #include "instruments.h"
 #include "motion_bus.h"
 #include "panel.h"
@@ -17,6 +16,5 @@ extern "C" void app_main(){
     ESP_ERROR_CHECK(motion::init());
     ESP_ERROR_CHECK(panel::init());
     ESP_ERROR_CHECK(ble::init());
-    ESP_ERROR_CHECK(ota::init());
     ESP_ERROR_CHECK(ble::start());
 }

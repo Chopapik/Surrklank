@@ -7,7 +7,6 @@ using System.Threading.Channels;
 using SimpleSharpBLE;
 using Surrklank.Features.Application;
 using Surrklank.Features.Connection.DTOs;
-using Surrklank.Features.Firmware.Transport;
 
 namespace Surrklank.Features.Connection;
 
@@ -16,6 +15,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
     public const string Service = "0000fff0-0000-1000-8000-00805f9b34fb";
     public const string Command = "0000fff1-0000-1000-8000-00805f9b34fb";
     public const string Info = "0000fff2-0000-1000-8000-00805f9b34fb";
+    public const string Song = "0000fff3-0000-1000-8000-00805f9b34fb";
     private readonly object _sync = new();
     private Peripheral? _peripheral;
     private string _state = "unknown";
@@ -54,7 +54,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         {
             return new ConnectionDto(_state, _error, _session, _lastPing, _device, _events.ToArray(), _mtu, _discoveryState,
                 _state == "connected" ? _deviceState.AtxOn : null,
-                _state == "connected" ? _deviceState.Firmware : null, _subscribed, _activeOperation?.Reason,
+                _subscribed, _activeOperation?.Reason,
                 _state == "connected" ? _deviceState.PwrOk : null,
                 _state == "connected" ? _deviceState.ActuatorFaults : null,
                 _state == "connected" ? _deviceState.SelectLines : null,
@@ -160,9 +160,9 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         public Task<string> SendCommandAsync(string command, CancellationToken token = default) => Owner.SendCommandAsync(command, token);
         public Task<JsonElement> ReadInfoAsync(CancellationToken token = default) => Owner.ReadInfoAsync(token);
         public Task RefreshLaboratoryAsync(CancellationToken token) => Owner.RefreshLaboratoryAsync(token);
-        public Task WaitForFlashReadyAsync(CancellationToken token) => Owner.WaitForFlashReadyAsync(token);
-        public Task TransferAsync(BleOtaService ota, byte[] image, Action<double, object> progress, CancellationToken token) =>
-            ota.TransferAsync(Owner.Current, image, progress, token);
+        public int SongChunkCapacity => Owner.SongChunkCapacity;
+        public Task WriteSongChunkAsync(byte[] chunk, CancellationToken token) =>
+            Owner.Current.WriteCommandAsync(Service, Song, chunk, token);
         public void Dispose()
         {
             var service = Interlocked.Exchange(ref _owner, null);
@@ -258,7 +258,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
             // Firmware for three FDD modules reports 12; older images have no field and drive 8.
             int fddCount = information.TryGetProperty("fdd_count", out var count) ? count.GetInt32() : LaboratoryState.LegacyDeviceCount;
             laboratory.Reset(laboratorySupported, fddCount);
-            // Old images remain readable for the first OTA migration. New images must subscribe.
+            // Images without events_version cannot notify; they stay readable through INFO.
             if (information.TryGetProperty("events_version", out var version) && version.GetInt32() == 1)
             {
                 await current.NotifyAsync(Service, Info, bytes => ReceiveState(current, thisSession, bytes), cancellation);
@@ -360,6 +360,18 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         return Encoding.ASCII.GetString(await client.ReadAsync(Service, Command, cancellation));
     }
 
+    // SimpleBLE 1.2.0 on macOS reports CoreBluetooth's write-without-response payload as Mtu;
+    // other platforms use the 20-byte ATT minimum.
+    private int SongChunkCapacity
+    {
+        get
+        {
+            int reported = Current.Mtu;
+            int capacity = OperatingSystem.IsMacOS() ? Math.Min(495, reported) : 20;
+            return capacity >= 20 ? capacity : throw new InvalidOperationException("Invalid ATT payload capacity");
+        }
+    }
+
     private async Task PingAsync(CancellationToken cancellation = default)
     {
         var token = RandomNumberGenerator.GetInt32(1_000_000_000).ToString();
@@ -431,26 +443,6 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
                 laboratory.Read(snapshot);
             laboratory.Refreshed();
             laboratory.SetAvailable();
-        }
-    }
-
-    private async Task WaitForFlashReadyAsync(CancellationToken cancellation)
-    {
-        while (true)
-        {
-            Task changed;
-            lock (_sync)
-            {
-                if (_state != "connected")
-                    throw new InvalidOperationException("BLE disconnected while waiting for flash");
-                var firmware = _deviceState.Firmware;
-                if (firmware?.Error is not (null or 0))
-                    throw new InvalidOperationException($"ESP flash write failed: {firmware.Error}");
-                if (firmware?.Stage == "ready")
-                    return;
-                changed = _stateChanged.Task;
-            }
-            await changed.WaitAsync(cancellation);
         }
     }
 

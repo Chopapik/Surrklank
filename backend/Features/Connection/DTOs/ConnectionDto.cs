@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Surrklank.Features.Firmware.DTOs;
 
 namespace Surrklank.Features.Connection.DTOs;
 
@@ -13,7 +12,6 @@ public sealed record ConnectionDto(
     int? Mtu,
     string Discovery,
     bool? AtxOn = null,
-    DeviceFirmwareDto? DeviceFirmware = null,
     bool Subscribed = false,
     string? Operation = null,
     bool? PwrOk = null,

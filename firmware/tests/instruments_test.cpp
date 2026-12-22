@@ -8,7 +8,7 @@
 #include <vector>
 
 bool atx_on = true, rails_up = true;
-// ATX instruments lock as in atx_power.cpp: refused while OFF or during OTA preparation.
+// ATX instruments lock as in atx_power.cpp: refused while OFF or during maintenance preparation.
 bool maintenance = false, instruments_claimed = false;
 namespace atx {
 bool is_on() { return atx_on; }
@@ -472,11 +472,11 @@ int main() {
     // HDD coils: refused on ULT faults and bad text, excluded with service mode.
     actuator_inputs[0] = 0x0e; // module 1 M1 (HDD 1 and 2) ULT LOW
     one_iteration(tasks.at("motion"));
-    laboratory::hdd_command("HDD PLAY 2 100000 1000", wide, sizeof(wide));
+    laboratory::hdd_command("HDD HIT 2", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR HDD FAULT"));
     actuator_inputs[0] = 0x0f;
     one_iteration(tasks.at("motion"));
-    for (const char *bad : {"HDD PLAY 256 100000 1000", "HDD PLAY 1 100000 1000 1", "HDD PUSH 10,10", "HDD NOPE",
+    for (const char *bad : {"HDD PLAY 2 100000 1000", "HDD HIT 256", "HDD HIT 1 1", "HDD PUSH 10,10", "HDD NOPE",
                             "HDD BEAT 120 1 8888", "HDD BEAT 120 1 888800000000000000000000000000000", "HDD STOP 9"}) {
         laboratory::hdd_command(bad, wide, sizeof(wide));
         assert(!strcmp(wide, "ERR HDD INVALID"));
@@ -538,8 +538,6 @@ int main() {
     for (int i = 0; i < hdd::count; ++i) {
         auto &d = hdd_engine.drives[i];
         d.phase = hdd::Phase::power_lost;
-        d.rate = 493883;
-        d.duration = d.elapsed = 60000;
         hdd_engine.push_ms[i] = 2000;
     }
     hdd_engine.beat.bpm = 999;
@@ -574,7 +572,7 @@ int main() {
     assert(hdd_engine.active() && instruments_claimed); // the HDD hit still holds it
     run_until_idle();
     assert(!instruments_claimed && instruments::owner() == Mode::idle);
-    // OTA preparation holds ATX: LSM and HDD starts are refused like LAB BEGIN.
+    // Maintenance preparation holds ATX: LSM and HDD starts are refused like LAB BEGIN.
     maintenance = true;
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "ERR LSM BUSY"));
@@ -600,15 +598,63 @@ int main() {
     service_mode::command("SVC OFF", wide, sizeof(wide));
     assert(instruments::owner() == Mode::idle);
     one_iteration(tasks.at("motion"));
-    // Panel STOP: one call stops every instrument; an HDD tone lands softly.
+    // Panel STOP: one call stops every instrument.
     laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
     assert(!strcmp(wide, "LSM OK"));
-    laboratory::hdd_command("HDD PLAY 2 100000 1000", wide, sizeof(wide));
+    laboratory::hdd_command("HDD BEAT 120 4 00008888000000000000000000000000", wide, sizeof(wide));
     assert(!strcmp(wide, "HDD OK"));
     instruments::stop_all();
-    assert(!lsm_engine.active() && hdd_engine.drives[1].phase != hdd::Phase::playing);
+    assert(!lsm_engine.active() && !hdd_engine.beat.active);
     run_until_idle();
     assert(!instruments_claimed && instruments::owner() == Mode::idle && !actuator_latched);
+
+    // Music player: a song owns the instruments as Mode::player and holds the ATX
+    // lock through its rests; the Laboratory waits; the song ends by itself.
+    song::Note song_notes[2];
+    song_notes[0].instrument = song::Instrument::lsm;
+    song_notes[0].device = 1;
+    song_notes[0].length_ms = 50;
+    song_notes[0].value = 100000;
+    song_notes[1] = song_notes[0];
+    song_notes[1].start_ms = 150; // 100 ms of silence in between
+    assert(instruments::song_play() == instruments::Result::invalid); // nothing loaded
+    assert(instruments::song_load(song_notes, 2) == song::Problem::none);
+    assert(instruments::song_play() == instruments::Result::ok);
+    assert(instruments_claimed && instruments::owner() == Mode::player);
+    laboratory::lsm_command("LSM PLAY 2 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "ERR LSM BUSY"));
+    assert(instruments::song_load(song_notes, 2) == song::Problem::busy);
+    assert(!instruments::song_unload()); // the playing song keeps its notes
+    one_iteration(tasks.at("motion"));
+    assert(lsm_engine.motors[0].phase == lsm::Phase::playing);
+    fake_now += 100000; // inside the rest: nothing sounds, the song still owns
+    one_iteration(tasks.at("motion"));
+    assert(!lsm_engine.active() && instruments_claimed && instruments::owner() == Mode::player);
+    assert(instruments::song_status().state == song::State::playing);
+    for (int pass = 0; pass < 50 && instruments::song_status().state == song::State::playing; ++pass) {
+        fake_now += 10000;
+        one_iteration(tasks.at("motion"));
+    }
+    one_iteration(tasks.at("motion"));
+    const auto status = instruments::song_status();
+    assert(status.state == song::State::done && status.started == 2 && status.refused == 0);
+    assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    // Panel STOP ends a song too.
+    assert(instruments::song_play() == instruments::Result::ok);
+    instruments::stop_all();
+    assert(instruments::song_status().state == song::State::done);
+    run_until_idle();
+    assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    // A finished song gives its notes up, so a new upload may reuse their memory.
+    assert(instruments::song_unload() && instruments::song_status().state == song::State::empty);
+    assert(instruments::song_play() == instruments::Result::invalid);
+    // A motor LED stays lit for leds::hold_us after its coil; the cadence checks below
+    // need a quiet actuator bus.
+    for (int pass = 0; pass < 100 && actuator_latched; ++pass) {
+        fake_now += 50000;
+        one_iteration(tasks.at("motion"));
+    }
+    assert(!actuator_latched);
 
     // Every 1-300 Hz request and every equal-tempered note C1-D4 keeps equal
     // STEP intervals: no alternation between the two neighbouring 100 us values.

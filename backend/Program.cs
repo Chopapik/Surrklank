@@ -7,10 +7,11 @@ using Surrklank.Features.Diagnostics;
 using Surrklank.Features.Drives;
 using Surrklank.Features.Hdd;
 using Surrklank.Features.Lsm;
+using Surrklank.Features.Player;
+using Surrklank.Features.Player.Arrangers;
 using Surrklank.Features.Service;
 using Surrklank.Features.Firmware;
 using Surrklank.Features.Firmware.Toolchain;
-using Surrklank.Features.Firmware.Transport;
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -26,13 +27,16 @@ builder.Services.AddSingleton<PlayLaboratoryBatchUseCase>();
 builder.Services.AddSingleton<LaboratoryService>();
 builder.Services.AddSingleton<BleConnectionService>();
 builder.Services.AddSingleton<IDeviceConnection>(provider => provider.GetRequiredService<BleConnectionService>());
-builder.Services.AddSingleton<BleOtaService>();
 builder.Services.AddSingleton<AtxService>();
 builder.Services.AddSingleton<DrivesService>();
 builder.Services.AddSingleton<DiagnosticsService>();
 builder.Services.AddSingleton<ServiceBenchService>();
 builder.Services.AddSingleton<LsmService>();
 builder.Services.AddSingleton<HddService>();
+builder.Services.AddSingleton<IArranger, ArrangerA>();
+builder.Services.AddSingleton<IPlayerMappingStore, JsonPlayerMappingStore>();
+builder.Services.AddSingleton<PlayerService>();
+builder.Services.AddSingleton<PlayerDeviceService>();
 builder.Services.AddSingleton<FirmwareJobState>();
 builder.Services.AddSingleton<IFirmwareToolchain, PlatformIoToolchain>();
 builder.Services.AddSingleton<FirmwareUpdateUseCase>();
@@ -43,6 +47,7 @@ builder.Services.AddHostedService(provider => provider.GetRequiredService<Firmwa
 builder.Services.AddHostedService(provider => provider.GetRequiredService<ServiceBenchService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<LsmService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<HddService>());
+builder.Services.AddHostedService(provider => provider.GetRequiredService<PlayerDeviceService>());
 var app = builder.Build();
 app.UseWebSockets();
 app.UseDefaultFiles();

@@ -5,9 +5,23 @@ Tasks for later, one or two lines each. The task in progress lives in
 
 ## Music player
 
-- [ ] (2026-12-19) Design the Music player on `instruments::` calls (owner `player` is
-  reserved): song uploaded once, ESP32 plays and reports. Decide how it schedules notes (the HDD
-  beat may become a song on that scheduler) and how it prepares FDD.
+- [ ] (2026-12-20) Music player steps 1-3 are on `main`, step 4 is next: decisions in
+  `docs/decisions/music-player.md`, current step in `.claude/NOW.md`.
+
+## Instrument characterization (planned for January 2027)
+
+Needed for allocation variants (b) and (c) of the Music player and for thesis P1. Nothing
+has been recorded on the PCB platform; the last recordings (November) used the hand-wired
+set. Recording protocol: electromechanical-midi-thesis `docs/07_AKUSTYKA_I_CZAS.md`.
+
+- [ ] (2026-12-20) Update the FDD inventory (thesis `docs/13_INWENTARZ_FDD.md`, models of the
+  8 November drives) to PCB slots FDD 1-12 before any recording, because slot numbers now
+  follow the module chain, not the old wiring.
+- [ ] (2026-12-20) Record every FDD, LSM and HDD alone on a note ladder; by ear some FDDs are
+  louder and less dynamic than others (observation, not measured).
+- [ ] (2026-12-20) HDD sync: film hits and the HDD LEDs in slow motion to see whether the LED
+  (the firmware command) and the audible hit line up per drive, and how rubber type and
+  length change the lag.
 
 ## LSM sound
 
@@ -23,8 +37,8 @@ Tasks for later, one or two lines each. The task in progress lives in
   the sweep, also with no motor. Suspect M4 joints: reflow DRV pins 6/9/10, RN11 pins 4/5, U5 pin
   14, then rerun the service-mode sweep. A scope on M4 nFAULT would settle wake glitch vs OCP.
 - [ ] (2026-12-19) HDD: one rubber type for all drives, then push-to-thud lag per drive, then a
-  per-drive lead in the beat. Still to test: `HDD DIR`, BRAKE vs COAST landing, lowest clean
-  note, coil resistance and heat; HDD 5-8 (module 2) by ear after the ULT fix.
+  per-drive lead in the beat. Still to test: `HDD DIR`, coil resistance
+  and heat; HDD 5-8 (module 2) by ear after the ULT fix.
 - [ ] (2026-12-19) Still unverified: LSM pitch and coil heating, BLE disconnect ending service
   mode, whether ULT can fault while EEP holds a driver asleep; FDD module 3 is not built.
 

@@ -34,7 +34,7 @@
 - [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md): setup, user workflow and offline checks.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): ownership, state flow and API.
 - [docs/BLE-PROTOCOL.md](docs/BLE-PROTOCOL.md): FFF1/FFF2 contract and macOS read rule.
-- [docs/FIRMWARE.md](docs/FIRMWARE.md): ESP-IDF, OTA, verification and safety.
+- [docs/FIRMWARE.md](docs/FIRMWARE.md): ESP-IDF, USB flashing, verification and safety.
   Read its FDD Laboratory section before changing motion, SELECT or timing.
 - [docs/WIRING.md](docs/WIRING.md): physical connections and wiring.
 - [hardware/README.md](hardware/README.md): board generators. Boards are
@@ -45,8 +45,9 @@
 
 - Launch ASP.NET with `python3 run.py` (Windows: `py run.py`). It serves
   <http://127.0.0.1:5173>. Do not use Docker or the archived TCP gateway.
-- After backend changes run `dotnet build backend/Surrklank.csproj` and the
-  applicable `backend/checks/test_*.py`.
+- After backend changes run `dotnet build backend/Surrklank.csproj`,
+  `dotnet test tests/Surrklank.Tests` (xUnit, the player arranger and MIDI
+  reader) and the applicable `backend/checks/test_*.py`.
 - After frontend changes run `npm --prefix frontend run build` and the ASP.NET
   build. Run `npm --prefix frontend test` for affected UI behavior.
 - After firmware changes run `pio run -d firmware -e esp32` and applicable
@@ -66,9 +67,9 @@
   HTTP 202 until verification and cleanup. Do not expose the native peripheral
   or semaphore or issue parallel native calls through a reservation. Return
   HTTP 409 with the active operation when busy.
-- Preserve the pinned official Espressif BLE connection manager and BLE OTA
-  components. Firmware uses PlatformIO with ESP-IDF, never Arduino. Do not
-  invent another OTA transport or change eFuses/flash security settings.
+- Preserve the pinned official Espressif BLE connection manager components.
+  Firmware uses PlatformIO with ESP-IDF, never Arduino, and is flashed over
+  USB only; there is no OTA. Do not change eFuses/flash security settings.
 - Never connect to or flash physical hardware as an implicit offline check.
   Upload only with explicit authorization for the current task. Keep ATX OFF
   during maintenance; never power instruments during an upload.

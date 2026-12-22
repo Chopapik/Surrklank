@@ -19,14 +19,14 @@ describe('firmware HTTP contracts', () => {
 
   it('preserves the busy reason and sends no automatic retry', async () => {
     const fetchMock = respond({ detail: 'Firmware update in progress', operation: 'firmware_update' }, 409);
-    await expect(startFirmwareUpload('ota', '')).rejects.toThrow('Firmware update in progress');
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/firmware/ota', expect.objectContaining({
+    await expect(startFirmwareUpload('')).rejects.toThrow('Firmware update in progress');
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/firmware/usb', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ isolatedHardwareConfirmed: true, port: '' }),
     }));
   });
 
   it('rejects an invalid accepted-job body', async () => {
     respond({ busy: true }, 202);
-    await expect(startFirmwareUpload('usb', '/dev/cu.usbserial-1')).rejects.toThrow('check the live status before retrying');
+    await expect(startFirmwareUpload('/dev/cu.usbserial-1')).rejects.toThrow('check the live status before retrying');
   });
 });

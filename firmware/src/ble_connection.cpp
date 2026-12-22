@@ -1,14 +1,16 @@
 #include "ble_connection.h"
 #include "atx_power.h"
-#include "ota_update.h"
 #include "instruments.h"
 #include "laboratory_mode.h"
+#include "player_mode.h"
 #include "motion_bus.h"
 #include "service_mode.h"
 #include "panel.h"
 #include "esp_ble_conn_mgr.h"
+#include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "host/ble_gap.h"
 #include <atomic>
 #include <cstdio>
@@ -52,11 +54,6 @@ void notify_laboratory(int device,fdd::State s) {
     bytes[15]=s.return_steps&255;bytes[16]=s.return_steps>>8;
     bytes[17]=s.position&255;bytes[18]=(s.position>>8)&255;bytes[19]=0;notify(bytes,20);
 }
-void notify_firmware(ota::State state) {
-    uint8_t bytes[15]={1,2};put32(bytes+2,state.sequence);bytes[6]=state.stage;
-    put32(bytes+7,state.received);put32(bytes+11,(uint32_t)state.error);
-    notify(bytes,sizeof(bytes));
-}
 esp_err_t output(const char* value,uint8_t** data,uint16_t* length,uint8_t* status){
     *length=strlen(value);*data=(uint8_t*)malloc(*length);
     if(!*data)return ESP_ERR_NO_MEM;
@@ -79,6 +76,8 @@ esp_err_t command(const uint8_t* input,uint16_t size,uint8_t** data,uint16_t* le
         laboratory::lsm_command(line,lastReply,sizeof(lastReply));
     }else if(!strncmp(line,"HDD ",4)){
         laboratory::hdd_command(line,lastReply,sizeof(lastReply));
+    }else if(!strncmp(line,"PLR ",4)){
+        player::command(line,lastReply,sizeof(lastReply));
     }else if(!strncmp(line,"SVC ",4)){
         service_mode::command(line,lastReply,sizeof(lastReply));
     }else if(!strcmp(line,"BUS TEST ON") || !strcmp(line,"BUS TEST OFF")){
@@ -96,15 +95,14 @@ esp_err_t command(const uint8_t* input,uint16_t size,uint8_t** data,uint16_t* le
         strcpy(lastReply,atx::prepare()?"ATX OFF":"ERR LAB BUSY");
     }else if(!strcmp(line,"INFO")){
         describe(lastReply,sizeof(lastReply));
-    }else if(!strcmp(line,"CONFIRM")){
-        snprintf(lastReply,sizeof(lastReply),"%s",ota::confirm()==ESP_OK?"VALID":"ERR CONFIRM");
-    }else if(!strcmp(line,"REBOOT")){
-        snprintf(lastReply,sizeof(lastReply),"%s",ota::reboot()==ESP_OK?"REBOOTING":"ERR REBOOT");
     }else{snprintf(lastReply,sizeof(lastReply),"ERR COMMAND");*status=0x13;return ESP_ERR_INVALID_ARG;}
     return ESP_OK;
 }
 void describe(char* text, size_t capacity){
-    ota::describe(text,capacity);
+    // identity is the ELF SHA-256 the backend compares after a USB flash.
+    const auto* app=esp_app_get_description();
+    char sha[65];for(int i=0;i<32;++i)snprintf(sha+2*i,3,"%02x",app->app_elf_sha256[i]);
+    snprintf(text,capacity,"{\"identity\":\"%s\",\"version\":\"%s\",\"reset_reason\":%d}",sha,app->version,(int)esp_reset_reason());
     ble_gap_conn_desc description={};
     if(connectionHandle!=0xffff && ble_gap_conn_find(connectionHandle,&description)==0){
         size_t end=strlen(text)-1;
@@ -129,6 +127,12 @@ void describe(char* text, size_t capacity){
              motion::bus_test_active()?"true":"false",service_mode::active()?"true":"false",fault_text,select_text,
              panel::present()?"true":"false",panel::bus(),fdd::count);
 }
+// FFF3: song plan chunks, written without response (docs/BLE-PROTOCOL.md#fff3-song-plan-upload).
+esp_err_t song_chunk(const uint8_t* input,uint16_t size,uint8_t** data,uint16_t* length,void*,uint8_t* status){
+    *status=0;*data=nullptr;*length=0;
+    if(input)player::upload(input,size);
+    return ESP_OK;
+}
 esp_err_t info(const uint8_t*,uint16_t,uint8_t** data,uint16_t* length,void*,uint8_t* status){
     char text[512];describe(text,sizeof(text));
     return output(text,data,length,status);
@@ -136,7 +140,7 @@ esp_err_t info(const uint8_t*,uint16_t,uint8_t** data,uint16_t* length,void*,uin
 void event(void*,esp_event_base_t,int32_t id,void* value){
     if(id==ESP_BLE_CONN_EVENT_DISCONNECTED){
         if(value)ESP_LOGW("connection","disconnected reason=0x%x",((esp_ble_conn_event_data_t*)value)->disconnected.reason);
-        connectionHandle=0xffff;strcpy(lastReply,"IDLE");ota::disconnected();
+        connectionHandle=0xffff;strcpy(lastReply,"IDLE");
         // Service mode never outlives the client that drives it.
         service_mode::end();
     }
@@ -152,18 +156,19 @@ esp_err_t ble::init(){
     esp_ble_conn_config_t config={};strcpy((char*)config.device_name,"EM-MIDI-IDF");
     config.include_service_uuid=1;config.adv_uuid_type=BLE_CONN_UUID_TYPE_16;config.adv_uuid16=0x8018;
     esp_err_t error=esp_ble_conn_init(&config);if(error!=ESP_OK)return error;
-    static esp_ble_conn_character_t chars[2]={};
+    static esp_ble_conn_character_t chars[3]={};
     chars[0].name="command";chars[0].type=BLE_CONN_UUID_TYPE_16;chars[0].uuid.uuid16=0xfff1;
     chars[0].flag=BLE_CONN_GATT_CHR_READ|BLE_CONN_GATT_CHR_WRITE;chars[0].uuid_fn=command;
     chars[1].name="information";chars[1].type=BLE_CONN_UUID_TYPE_16;chars[1].uuid.uuid16=0xfff2;
     chars[1].flag=BLE_CONN_GATT_CHR_READ|BLE_CONN_GATT_CHR_NOTIFY;chars[1].uuid_fn=info;
+    chars[2].name="song";chars[2].type=BLE_CONN_UUID_TYPE_16;chars[2].uuid.uuid16=0xfff3;
+    chars[2].flag=BLE_CONN_GATT_CHR_WRITE_NO_RSP;chars[2].uuid_fn=song_chunk;
     static esp_ble_conn_svc_t service={};service.type=BLE_CONN_UUID_TYPE_16;service.uuid.uuid16=0xfff0;
-    service.nu_lookup_count=2;service.nu_lookup=chars;
+    service.nu_lookup_count=3;service.nu_lookup=chars;
     error=esp_ble_conn_add_svc(&service);if(error!=ESP_OK)return error;
     atx::set_listener(notify_atx);
     atx::set_rails_listener(notify_rails);
     panel::set_listener(notify_button);
-    ota::set_listener(notify_firmware);
     instruments::set_fdd_listener(notify_laboratory);
     return esp_event_handler_register(BLE_CONN_MGR_EVENTS,ESP_EVENT_ANY_ID,event,nullptr);
 }

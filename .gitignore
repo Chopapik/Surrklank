@@ -11,6 +11,8 @@ firmware/sdkconfig.esp32.old
 
 backend/bin/
 backend/obj/
+tests/*/bin/
+tests/*/obj/
 
 .idea/
 *.DotSettings.user
@@ -30,3 +32,6 @@ hardware/fabrication/
 hardware/layout/pcb/
 hardware/layout/*.blend
 hardware/layout/*.blend1
+
+# Saved player track mappings (one JSON file per MIDI file)
+data/

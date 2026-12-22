@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { useConnectionStore } from './features/connection/connection.store';
 import type { ConnectionSnapshot } from './features/connection/connection.types';
 import type { FirmwareSnapshot } from './features/firmware/firmware.types';
+import type { PlayerDevice } from './features/player/player.types';
+import { usePlayerStore } from './features/player/player.store';
 import { useLaboratoryStore } from './features/laboratory/laboratory.store';
 import type { LaboratoryMessage } from './features/laboratory/laboratory.types';
 import type { ServiceSnapshot } from './features/service/service.types';
@@ -26,9 +28,9 @@ class FakeWebSocket {
   }
 
   receive(connection: ConnectionSnapshot, firmware: FirmwareSnapshot = idleFirmware, service: ServiceSnapshot | null = null,
-    lsm: LsmSnapshot | null = null, hdd: HddSnapshot | null = null) {
+    lsm: LsmSnapshot | null = null, hdd: HddSnapshot | null = null, player: PlayerDevice | null = null) {
     this.onmessage?.(new MessageEvent('message', {
-      data: JSON.stringify({ type: 'state', connection, firmware, service, lsm, hdd }),
+      data: JSON.stringify({ type: 'state', connection, firmware, service, lsm, hdd, player }),
     }));
   }
 
@@ -45,7 +47,7 @@ class FakeWebSocket {
 const connected: ConnectionSnapshot = {
   state: 'connected', connected: true, error: null, session: 1,
   last_ping: null, device: null, events: [], mtu: 498, discovery: 'connected',
-  atx_on: null, subscribed: false, operation: null, device_firmware: null,
+  atx_on: null, subscribed: false, operation: null,
   pwr_ok: null, actuator_faults: null, select_lines: null, bus_test: null, service: null,
 };
 const idleFirmware: FirmwareSnapshot = {
@@ -81,6 +83,7 @@ describe('Surrklank interface', () => {
     localStorage.clear();
     useConnectionStore.setState({ connection: null, socketState: 'waiting', statusReady: false, lastKnownState: null });
     useServiceStore.setState({ snapshot: null });
+    usePlayerStore.setState({ device: null });
     useLaboratoryStore.setState({ snapshot: { type: 'laboratory', available: false, supported: false, devices: [] } });
     vi.stubGlobal('WebSocket', FakeWebSocket);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([]), { status: 200 })));
@@ -204,8 +207,8 @@ describe('Surrklank interface', () => {
   it('shows firmware progress from WebSocket and disables conflicting actions', async () => {
     const { socket } = renderApp();
     await establishConnection(socket);
-    act(() => socket.receive(connected, { ...idleFirmware, stage: 'ble_upload', busy: true, progress: 50 }));
-    expect(screen.getByText('Wgrywanie przez BLE…')).toBeTruthy();
+    act(() => socket.receive(connected, { ...idleFirmware, stage: 'usb_upload', busy: true, progress: 50 }));
+    expect(screen.getByText('Wgrywanie przez USB…')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('Trwa aktualizacja firmware');
     expect((screen.getByRole('progressbar') as HTMLProgressElement).value).toBe(50);
     expect((screen.getByRole('button', { name: 'Ping' }) as HTMLButtonElement).disabled).toBe(true);
@@ -316,7 +319,7 @@ describe('Surrklank interface', () => {
     expect(start().disabled).toBe(true);
   });
 
-  it('plays HDD tones, hits and beats and shows their ESP32 state', async () => {
+  it('plays HDD hits and beats and shows their ESP32 state', async () => {
     const fetchMock = vi.mocked(fetch);
     const { socket } = renderApp();
     await establishConnection(socket);
@@ -324,15 +327,14 @@ describe('Surrklank interface', () => {
     const posted = (path: string, body: unknown) => waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
       url === path && init?.body === JSON.stringify(body))).toBe(true));
     expect(button('Uruchom rytm HDD').disabled).toBe(true); // firmware without HDD INFO
-    const zeros = Array(8).fill(0);
     const hdd: HddSnapshot = {
-      state: ['playing', 'landing', 'beat', 'fault', 'idle', 'idle', 'idle', 'idle'],
-      frequency_hz: [110, ...zeros.slice(1)], duration_ms: [2000, ...zeros.slice(1)], elapsed_ms: [500, ...zeros.slice(1)],
+      state: ['hit', 'stopped', 'beat', 'fault', 'idle', 'idle', 'idle', 'idle'],
       push_ms: Array(8).fill(10), reversed: 2, beat: { active: true, bpm: 120, bars: 4, step: 17 },
     };
     act(() => socket.receive(connected, idleFirmware, null, null, hdd));
-    expect(screen.getByText('Gra · 110 Hz · 500/2000 ms')).toBeTruthy();
-    expect(screen.getByText('Miękkie parkowanie')).toBeTruthy();
+    expect(screen.getByText('Uderza')).toBeTruthy();
+    expect(screen.getByText('W rytmie')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Uruchom zaznaczone HDD' })).toBeNull(); // no HDD tones
     expect(screen.getByText('Rytm gra · 120 BPM · takt 2/4')).toBeTruthy();
 
     // The coil direction comes from the ESP32 and is locked while a drive is active.
@@ -346,11 +348,6 @@ describe('Surrklank interface', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/hdd/direction' &&
       init?.method === 'PUT' && init.body === JSON.stringify({ drive: 1, reversed: true }))).toBe(true));
     expect(direction(1).value).toBe('normal'); // unchanged until the ESP32 reports it
-
-    expect(button('Uruchom zaznaczone HDD').disabled).toBe(true); // nothing selected
-    fireEvent.click(screen.getByRole('checkbox', { name: 'HDD 5' }));
-    fireEvent.click(button('Uruchom zaznaczone HDD'));
-    await posted('/api/hdd/play', { drives: [5], frequency_hz: 110, duration_ms: 2000 });
 
     const push = [10, 10, 10, 10, 10, 20, 10, 10];
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Siła HDD 6' }), { target: { value: '20' } });
@@ -385,6 +382,156 @@ describe('Surrklank interface', () => {
     expect(button('Uderz HDD 6').disabled).toBe(true);
   });
 
+  it('shows the arranged MIDI tracks and sends a manual mapping', async () => {
+    const song = {
+      name: 'demo', revision: 1, length_s: 75, arranger: { variant: 'A', version: 1 },
+      tracks: [
+        { index: 0, name: 'Bass', channel: 1, program: 33, drums: false, note_count: 40, lowest_key: 28,
+          highest_key: 52, parts: 2, devices: [['FDD 1']], voice: 'tone', rule: 'busiest' },
+        { index: 1, name: 'Drums', channel: 10, program: null, drums: true, note_count: 90, lowest_key: 36,
+          highest_key: 46, parts: 3, devices: [['HDD 1'], ['HDD 2'], ['HDD 3']], voice: 'hit', rule: 'drums' },
+      ],
+      summary: { source_notes: 130, as_written: 100, shifted: 20, shortened: 3, omitted: { drum_sound_unmapped: 10 } },
+      ranges_hz: { FDD: '50-200', LSM: '50-300' },
+    };
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/player/song') return new Response(JSON.stringify(song), { status: 200 });
+      if (url === '/api/player/mapping') {
+        const body = JSON.parse(String(init?.body)) as { overrides: { track: number; devices: string[][] }[] };
+        const devices = body.overrides[0]?.devices ?? [['FDD 1']];
+        return new Response(JSON.stringify({ ...song, tracks: [{ ...song.tracks[0], devices, rule: 'manual' }, song.tracks[1]] }),
+          { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+    renderApp();
+    const file = new File([new Uint8Array([0x4d, 0x54, 0x68, 0x64])], 'demo.mid', { type: 'audio/midi' });
+    fireEvent.change(screen.getByLabelText('Plik MIDI'), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByText(/demo · 1:15/)).toBeTruthy());
+    expect(screen.getByText(/aranżera A v1/)).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/song' && init?.body instanceof FormData)).toBe(true);
+    expect(screen.getByText('E1–E3')).toBeTruthy();
+    // One seek bar for every preview, as long as the song; moving it without a preview only sets the start.
+    const bar = screen.getByRole('slider', { name: 'Pozycja podglądu' }) as HTMLInputElement;
+    expect(bar.max).toBe('75');
+    fireEvent.change(bar, { target: { value: '30' } });
+    expect(screen.getByText(/0:30 \/ 1:15/)).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Legenda mapy nut' }).children).toHaveLength(0); // no preview yet
+    // A cell is a button showing its devices; it opens a checkbox list (a part may be doubled).
+    const shown = (name: string) => screen.getByRole('button', { name }).textContent?.replace(' ▾', '');
+    const open = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name }));
+      return screen.getByRole('group', { name });
+    };
+    const box = (group: HTMLElement, device: string) =>
+      within(group).getByRole('checkbox', { name: new RegExp(`^${device}\\b`) }) as HTMLInputElement;
+    expect(['Stopa', 'Werbel', 'Talerze'].map((part) => shown(`${part} Drums`))).toEqual(['HDD 1', 'HDD 2', 'HDD 3']);
+    expect(shown('Nuta 2 Bass')).toBe('–'); // the second chord note has no device yet
+    expect(screen.queryByRole('button', { name: 'Nuta 3 Bass' })).toBeNull(); // Bass plays at most 2 notes at once
+    // A drum track lists only HDD, other tracks no HDD (an HDD only hits).
+    const kick = open('Stopa Drums');
+    expect(within(kick).getAllByRole('checkbox').every((option) => /^HDD/.test(option.parentElement?.textContent?.trim() ?? '')))
+      .toBe(true);
+    const bassTop = open('Nuta 1 Bass');
+    expect(within(bassTop).queryByRole('checkbox', { name: /^HDD/ })).toBeNull();
+    expect(screen.getByText(/dźwięk perkusji bez HDD 10/)).toBeTruthy();
+    const apply = () => screen.getByRole('button', { name: 'Zastosuj przypisanie' }) as HTMLButtonElement;
+    expect(apply().disabled).toBe(true); // nothing edited
+    // The top note doubled on LSM 2 and FDD 9 instead of FDD 1.
+    fireEvent.click(box(bassTop, 'FDD 1'));
+    fireEvent.click(box(bassTop, 'LSM 2'));
+    fireEvent.click(box(bassTop, 'FDD 9'));
+    expect(shown('Nuta 1 Bass')).toBe('FDD 9, LSM 2');
+    const bassSecond = open('Nuta 2 Bass');
+    fireEvent.click(box(bassSecond, 'FDD 6'));
+    // One device plays one part: LSM 2 cannot also play the second note.
+    expect(box(bassSecond, 'LSM 2').disabled).toBe(true);
+    // A part left out keeps the positions of the others: the snare stays on HDD 2.
+    fireEvent.click(within(kick).getByRole('button', { name: '– (brak)' }));
+    fireEvent.click(apply());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: [['FDD 9', 'LSM 2'], ['FDD 6']] },
+        { track: 1, devices: [[], ['HDD 2'], ['HDD 3']] }] }))).toBe(true));
+    await waitFor(() => expect(screen.getByText('ręcznie')).toBeTruthy());
+
+    // Export downloads the manual tracks in the format the backend saves.
+    let exported: Blob | null = null;
+    const createUrl = vi.fn((blob: Blob) => { exported = blob; return 'blob:mapping'; });
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Eksportuj JSON' }));
+    expect(click).toHaveBeenCalled();
+    expect(JSON.parse(await exported!.text())).toEqual({
+      song: 'demo', arranger: 'A v1', tracks: [{ track: 0, name: 'Bass', devices: [['FDD 9', 'LSM 2'], ['FDD 6']] }],
+    });
+
+    // Import applies tracks that match this song by index and name and skips the rest.
+    const mapping = new File([JSON.stringify({ song: 'demo', tracks: [
+      { track: 0, name: 'Bass', devices: ['FDD 4'] }, { track: 7, name: 'Lead', devices: ['FDD 5'] }] })],
+    'demo.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('Importuj JSON'), { target: { files: [mapping] } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: [['FDD 4']] }] }))).toBe(true));
+    expect(screen.getByText(/Wczytano 1 ścieżek z demo.json; pominięto 1/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Importuj JSON'),
+      { target: { files: [new File(['not json'], 'bad.json')] } });
+    await waitFor(() => expect(screen.getByText(/bad.json nie jest plikiem przypisania/)).toBeTruthy());
+    // "Wyczyść wszystkie" sets every part of every track to "–"; applying saves them as skipped.
+    fireEvent.click(screen.getByRole('button', { name: 'Wyczyść wszystkie' }));
+    expect(['Nuta 1 Bass', 'Stopa Drums', 'Werbel Drums', 'Talerze Drums'].map(shown)).toEqual(['–', '–', '–', '–']);
+    fireEvent.click(apply());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/player/mapping' &&
+      init?.body === JSON.stringify({ overrides: [{ track: 0, devices: [] }, { track: 1, devices: [] }] }))).toBe(true));
+    click.mockRestore();
+  });
+
+  it('sends the song to the ESP32 and follows its player state', async () => {
+    const song = {
+      name: 'demo', revision: 2, length_s: 75, arranger: { variant: 'A', version: 1 },
+      tracks: [{ index: 0, name: 'Bass', channel: 1, program: 33, drums: false, note_count: 40, lowest_key: 28,
+        highest_key: 52, devices: [['FDD 1']], voice: 'tone', rule: 'busiest' }],
+      summary: { source_notes: 40, as_written: 40, shifted: 0, shortened: 0, omitted: {} },
+      ranges_hz: { FDD: '50-200' },
+    };
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (url) => new Response(
+      JSON.stringify(url === '/api/player/song' ? song : null), { status: 200 }));
+    const { socket } = renderApp();
+    await establishConnection(socket);
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    expect(button('Wyślij do ESP32').disabled).toBe(true); // no song and no player firmware yet
+
+    fireEvent.change(screen.getByLabelText('Plik MIDI'), { target: { files: [new File([new Uint8Array([0x4d])], 'demo.mid')] } });
+    await waitFor(() => expect(screen.getByText(/demo · 1:15/)).toBeTruthy());
+    const uploaded = { name: 'demo', revision: 1, arranger: { variant: 'A', version: 1 }, notes: 40, dropped: 0, clipped: 0 };
+    const device = { state: 'loaded' as const, position_ms: 0, length_ms: 75000, count: 40, started: 0, refused: 0, uploaded,
+      fault: 'none', fault_device: 0, fault_error: 'none' };
+    act(() => socket.receive(connected, idleFirmware, null, null, null, device));
+    expect(screen.getByText(/stan: gotowy/)).toBeTruthy();
+    expect(screen.getByText(/Tabela różni się od utworu na ESP32/)).toBeTruthy(); // revision 1 is not 2
+    expect(button('Pauza').disabled).toBe(true);
+    fireEvent.click(button('Graj'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      url === '/api/player/play' && init?.method === 'POST')).toBe(true));
+
+    act(() => socket.receive(connected, idleFirmware, null, null, null,
+      { ...device, state: 'playing', position_ms: 12000, started: 7, uploaded: { ...uploaded, revision: 2 } }));
+    expect(screen.getByText(/stan: gra · 0:12 \/ 1:15 · zagrane nuty: 7/)).toBeTruthy();
+    expect(screen.queryByText(/Tabela różni się/)).toBeNull();
+    expect(button('Wyślij do ESP32').disabled).toBe(true); // the playing song keeps its notes
+    expect(button('Pauza').disabled).toBe(false);
+    expect(button('Stop').disabled).toBe(false);
+    expect(screen.queryByText(/Utwór przerwany/)).toBeNull();
+
+    // A drive without TRACK0 stops the song while homing; the page says which and why.
+    act(() => socket.receive(connected, idleFirmware, null, null, null,
+      { ...device, state: 'error', fault: 'homing', fault_device: 5, fault_error: 'track0_missing' }));
+    expect(screen.getByText(/Utwór przerwany\. Bazowanie FDD 5 przed utworem nie powiodło się: nie wykryto czujnika TRACK0/)
+      .getAttribute('role')).toBe('alert');
+    expect(button('Graj').disabled).toBe(false); // the firmware starts again from error, without a new upload
+  });
+
   it('does not lock controls during short background reservations', async () => {
     const { socket } = renderApp();
     await establishConnection(socket);
@@ -416,12 +563,12 @@ describe('Surrklank interface', () => {
     });
   });
 
-  it('does not send an OTA request when isolation confirmation is cancelled', async () => {
+  it('does not send an upload request when isolation confirmation is cancelled', async () => {
     const fetchMock = vi.mocked(fetch);
     vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { socket } = renderApp();
     await establishConnection(socket);
-    fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez BLE OTA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }));
     expect(fetchMock).toHaveBeenCalledTimes(1); // Port list only.
   });
 
@@ -432,10 +579,10 @@ describe('Surrklank interface', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { socket } = renderApp();
     await establishConnection(socket);
-    fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez BLE OTA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }));
     await screen.findByText('Device is busy');
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    expect(fetchMock).toHaveBeenCalledTimes(2); // Port list and one OTA request.
+    expect(fetchMock).toHaveBeenCalledTimes(2); // Port list and one upload request.
   });
 
   it('keeps the last confirmed state and disables device commands when WebSocket closes', async () => {

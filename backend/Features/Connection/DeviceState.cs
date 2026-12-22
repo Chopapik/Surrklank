@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Text.Json;
-using Surrklank.Features.Firmware.DTOs;
 
 namespace Surrklank.Features.Connection;
 
@@ -16,11 +15,9 @@ public sealed class DeviceState
     public IReadOnlyList<string>? SelectLines { get; private set; }
     public bool? BusTest { get; private set; }
     public bool? Service { get; private set; }
-    public DeviceFirmwareDto? Firmware { get; private set; }
     public bool NeedsRefresh { get; private set; }
     private uint? _atxSequence;
     private uint? _pwrOkSequence;
-    private uint? _firmwareSequence;
 
     private static bool Accept(uint sequence, uint? previous) =>
         !previous.HasValue || unchecked((int)(sequence - previous.Value)) > 0;
@@ -52,13 +49,6 @@ public sealed class DeviceState
         Service = information.TryGetProperty("service", out var service) ? service.GetBoolean() : null;
         SelectLines = information.TryGetProperty("select_lines", out var lines) && lines.GetString() is { } digits
             ? digits.Select(digit => $"DS{digit}").ToArray() : null;
-        uint? next = information.TryGetProperty("firmware_sequence", out var fwSeq) ? fwSeq.GetUInt32() : null;
-        if (!_firmwareSequence.HasValue || next.HasValue && Accept(next.Value, _firmwareSequence))
-        {
-            Firmware = new DeviceFirmwareDto(information.GetProperty("error").GetInt32() != 0 ? "failed" : information.GetProperty("ota").GetString()!,
-                information.GetProperty("received").GetUInt32(), information.GetProperty("error").GetInt32());
-            _firmwareSequence = next;
-        }
     }
 
     public bool Receive(byte[] bytes)
@@ -79,21 +69,6 @@ public sealed class DeviceState
                 _pwrOkSequence = sequence;
                 // Actuator diagnostics follow the bus, which follows PWR_OK; INFO carries them.
                 NeedsRefresh = true;
-                return true;
-            case 2 when bytes.Length == 15 && bytes[6] <= 3 && Accept(sequence, _firmwareSequence):
-                if (_firmwareSequence.HasValue && unchecked(sequence - _firmwareSequence.Value) > 1)
-                    NeedsRefresh = true;
-                string stage = bytes[6] switch
-                {
-                    0 => "idle",
-                    1 => "writing",
-                    2 => "ready",
-                    _ => "failed"
-                };
-                Firmware = new DeviceFirmwareDto(stage,
-                    BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(7)),
-                    BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(11)));
-                _firmwareSequence = sequence;
                 return true;
             default:
                 return false;

@@ -2,7 +2,8 @@
 
 The ESP32 is the GATT server and ASP.NET is the GATT client. Discovery and link
 management happen outside these characteristics. The compatibility discovery
-name is `EM-MIDI-IDF`; existing UUIDs and Espressif's OTA profile remain stable.
+name is `EM-MIDI-IDF`; existing UUIDs remain stable. Firmware is flashed over
+USB, not over BLE (see [firmware maintenance](FIRMWARE.md#maintenance-and-verification)).
 
 ## FFF1: commands and replies
 
@@ -15,7 +16,7 @@ The backend serializes native exchanges through a device reservation; see
 | --- | --- |
 | `ATX ON`, `ATX OFF` | Explicit output request; refused during conflicting ownership; `ATX ON` replies `ERR PANEL` when the remote panel was not detected at startup |
 | `ATX PREPARE` | Force OFF and reject ON until restart; refused while any FDD, LSM or HDD instrument plays |
-| `INFO` | JSON snapshot with image identity, OTA state, ATX state and sequences; `service` reports service mode (absent in older images) |
+| `INFO` | JSON snapshot with image `identity` (ELF SHA-256), `version`, `reset_reason`, ATX state and sequences; `service` reports service mode (absent in older images) |
 | `BUS TEST ON`, `BUS TEST OFF` | Start/stop the bring-up chain wave; `ERR BUS BUSY` outside service mode, while the bus is not live (ATX OFF or PWR_OK LOW) or a drive is active |
 | `SVC ON`, `SVC OFF` | Enter/leave [service mode](FIRMWARE.md#service-mode); ON replies `ERR SVC BUS OFF` without a live bus and `ERR SVC BUSY` while a drive or LSM motor is active or a batch is pending |
 | `SVC FDD <1-12> <DS0\|DS1\|DS2\|MOTOR\|DIR> <0\|1>` | Latch one drive line; 1 = asserted (electrically LOW) |
@@ -27,21 +28,23 @@ The backend serializes native exchanges through a device reservation; see
 | `SVC LINE <NONE\|CLK\|LATCH>` | During the LED test only (`ERR SVC LED TEST` otherwise): rewrite the frame, then hold the actuator-branch CLK or LATCH HIGH so a meter can find it on a board pin; module slots stay asleep because the test frame has no module bits; ends with `NONE` or when the LED test ends |
 | `SVC STOP` | Release every service output (FDD lines HIGH, trains cancelled, slots asleep); `ERR SVC OFF` outside service mode |
 | `SVC INFO` | JSON: `service`, `bus`, `asserted` (per drive, bits 1 DS0, 2 DS1, 4 DS2, 8 MOTOR, 16 DIR), `steps` (remaining per drive), `track0`, `write_protect` and `eep` masks (bit i = drive/slot i + 1), `installed` (slot mask without reserved slots; absent in older images), `bridges` (two letters per slot of the chain, reserved ones included: c, f, r, b), `faults` (ULT mask, −1 while the bus is not live), `bus_test`, `led_test` and `led_mode` (0 off, 1 running, 2 all, 3 blink, 4 `SVC LEDSET`; absent in older images) |
-| `LSM PLAY <mask> <mHz> <ms>` | Start [LSM](FIRMWARE.md#lsm-laboratory) motors together (bit 0 = LSM 1 … bit 3 = LSM 4, on the slots of the [chain map](WIRING.md#actuator-chain-map), pitch 1000–300000 mHz = two steps per period, 1–60000 ms, coil drive from `LSM DRIVE`); `LSM OK`, `ERR LSM BUSY` (bus not live, service mode, BUS TEST, ATX lock refused during OTA preparation), `ERR LSM FAULT` (ULT LOW on a chosen slot), `ERR LSM INVALID`; the LSM LED lights while its motor plays |
+| `LSM PLAY <mask> <mHz> <ms>` | Start [LSM](FIRMWARE.md#lsm-laboratory) motors together (bit 0 = LSM 1 … bit 3 = LSM 4, on the slots of the [chain map](WIRING.md#actuator-chain-map), pitch 1000–300000 mHz = two steps per period, 1–60000 ms, coil drive from `LSM DRIVE`); `LSM OK`, `ERR LSM BUSY` (bus not live, service mode, BUS TEST, ATX lock refused during maintenance preparation), `ERR LSM FAULT` (ULT LOW on a chosen slot), `ERR LSM INVALID`; the LSM LED lights while its motor plays |
 | `LSM STOP <1-4>`, `LSM STOPALL` | Put one/all LSM slots to sleep; `LSM OK` |
 | `LSM DRIVE`, `LSM DRIVE <WAVE\|FULL>` | Read (`LSM DRIVE WAVE`/`LSM DRIVE FULL`) or store and apply the [coil drive](FIRMWARE.md#lsm-laboratory) of every later LSM tone, also without a live bus; `LSM OK`, `ERR LSM ACTIVE` while any instrument is active, `ERR LSM STORAGE` when NVS fails, `ERR LSM INVALID` |
 | `LSM INFO` | JSON `{"lsm":[…]}`, four entries with `state` (idle, playing, stopped, error), `error` (none, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `steps` |
-| `HDD PLAY <mask> <mHz> <ms>` | Start one tone on [HDD](FIRMWARE.md#hdd-laboratory) coils together (bit 0 = HDD 1 … bit 7 = HDD 8, 1000–500000 mHz, 1–60000 ms) |
-| `HDD PUSH <ms>,…` | Hit strength of HDD 1–8: eight push times of 1–2000 ms, kept until restart |
-| `HDD HIT <mask>` | One hit on each chosen drive |
+| `HDD PUSH <ms>,…` | Hit strength of [HDD](FIRMWARE.md#hdd-laboratory) 1–8 (drums only, no tones): eight push times of 1–2000 ms, kept until restart |
+| `HDD HIT <mask>` | One hit on each chosen drive (bit 0 = HDD 1 … bit 7 = HDD 8) |
 | `HDD BEAT <bpm> <bars> <32 hex>` | Play a 16-step pattern: 1–999 BPM, 1–999 bars, four uppercase hex digits per drive, HDD 1 first, highest bit = step 1, `0000` = drive not used |
 | `HDD DIR <1-8> <FWD\|REV>` | Store and apply one drive's push direction, also without a live bus; `ERR HDD ACTIVE` while any instrument is active, `ERR HDD STORAGE` when NVS fails |
-| `HDD STOP <1-8>`, `HDD STOPALL` | Land a tone softly, end a hit or beat drive at once |
-| `HDD INFO` | JSON lists for HDD 1–8: `state` (idle, playing, landing, beat, hit, stopped, fault, power_lost), `frequency_hz`, `duration_ms`, `elapsed_ms`, `push_ms`; `reversed` (bit mask, bit 0 = HDD 1) and `beat` with `active`, `bpm`, `bars`, `step` (steps started) |
+| `HDD STOP <1-8>`, `HDD STOPALL` | End a hit or beat drive at once |
+| `HDD INFO` | JSON lists for HDD 1–8: `state` (idle, beat, hit, stopped, fault, power_lost), `push_ms`; `reversed` (bit mask, bit 0 = HDD 1) and `beat` with `active`, `bpm`, `bars`, `step` (steps started) |
 | `FDD SELECT <1-12> <DS0\|DS1\|DS2>` | Store and apply one drive's select line; echoes the command, `ERR FDD BUSY` while a drive is active or a batch is pending, `ERR FDD STORAGE` when NVS fails, `ERR FDD INVALID` |
+| `PLR BEGIN <notes>` | Start a [song upload](#fff3-song-plan-upload) of 1–65536 notes: forgets the old song; `PLR OK`, `ERR PLR BUSY` while a song plays or pauses, `ERR PLR MEMORY` when the image has no `song` flash partition, `ERR PLR INVALID` |
+| `PLR END <crc32 hex>` | Finish the upload: `PLR LOADED <notes> <length ms>`, or `ERR PLR` + `IDLE`, `OFFSET` (a lost FFF3 write), `SIZE`, `CHECKSUM`, `FORMAT`, `STORAGE` (a flash write failed), `MEMORY` (the partition could not be mapped), or a [sequencer](FIRMWARE.md#music-player-sequencer) refusal (`ORDER`, `DEVICE`, `VOICE`, `VALUE`, `LENGTH`, `OVERLAP`) |
+| `PLR PLAY` | Start the loaded or finished song, or resume a paused one; `PLR OK`, `ERR PLR EMPTY`, `ERR PLR STATE`, `ERR PLR BUS` (bus not live, another mode owns the instruments, ATX lock refused) |
+| `PLR PAUSE`, `PLR RESTART`, `PLR STOP` | Pause; back to the start without parking (panel PREV); end the song and park its FDD. `PLR OK`, or `ERR PLR STATE` for PAUSE and RESTART outside playing/paused; STOP always `PLR OK` |
+| `PLR INFO` | JSON `player_version` (1), `state` (empty, loaded, preparing, playing, paused, done, error), `position_ms`, `length_ms`, `count`, `started`, `refused`, the upload's `received`/`expected` bytes and `uploading`, and why the song last ended in error: `fault` (none, homing, hold, drive, power), `fault_device` (the FDD that failed, 0 = none) and `fault_error` (its engine error: track0_missing, track0_stuck, return_timeout, timing, aborted, power_lost, prepare_timeout, none) |
 | `PING <digits>` | Matching `PONG <digits>`; initiated manually |
-| `CONFIRM` | Confirm a trial image; `VALID` on success |
-| `REBOOT` | Restart after validated flash; `REBOOTING` on success |
 | `LAB BEGIN <batch> <mask>` | Reserve one pending batch; bit 0 selects FDD 1, bit 11 FDD 12 (mask 1–4095) |
 | `LAB SET <batch> <device> <mHz> <ms>` | Stage frequency and duration for one member |
 | `LAB PREPARE <batch>` | Home/check every staged member; no musical start |
@@ -54,18 +57,17 @@ SVC commands other than `SVC INFO` reply `SVC OK` on success; outside service
 mode the output commands reply `ERR SVC OFF`, and a malformed or out-of-range
 command `ERR SVC INVALID`. HDD commands
 reply `HDD OK`, `ERR HDD BUS` (bus not live, service mode, BUS TEST, ATX lock
-refused during OTA preparation),
+refused during maintenance preparation),
 `ERR HDD BUSY` (the drive is doing something else or its coil still rests),
-`ERR HDD LOAD` (independent tones above 500 Hz in sum), `ERR HDD FAULT` (ULT LOW
+`ERR HDD FAULT` (ULT LOW
 on a chosen slot) or `ERR HDD INVALID`. Other refusals: `ATX ON` replies
 `ERR MAINTENANCE` once the maintenance lock is set (until restart) and
 `ATX OFF` replies it while instruments are active,
-`ATX PREPARE` replies `ATX OFF` or `ERR LAB BUSY`, `CONFIRM` and `REBOOT`
-reply `ERR CONFIRM`/`ERR REBOOT`, and an unknown command replies `ERR COMMAND`.
+`ATX PREPARE` replies `ATX OFF` or `ERR LAB BUSY`, and an unknown command
+replies `ERR COMMAND`.
 
 FFF1 is a request/reply command channel. BLE connection, disconnection and
-discovery are link operations, not FFF1 commands. The OTA image is transferred
-through Espressif's separate service; see [firmware operation](FIRMWARE.md).
+discovery are link operations, not FFF1 commands.
 
 `INFO` also reports `pwr_ok` and `pwr_ok_sequence` (debounced GPIO36 PWR_OK:
 measured main rails, not the GPIO19 request; the sequence matches FFF2 type 5),
@@ -91,11 +93,33 @@ expiry faults its members without starting them. BEGIN rejects overlap with
 active devices or another pending batch. ABORT only affects the matching
 pending batch, never an older committed batch. See [motion semantics](FIRMWARE.md#fdd-laboratory).
 
+## FFF3: song plan upload
+
+Service `0xFFF0`, characteristic `0xFFF3` (Write Without Response), for the
+music player only. One upload is `PLR BEGIN <notes>` on FFF1, then the plan
+bytes as FFF3 writes, then `PLR END <crc32>` on FFF1. Each write is a 4-byte
+little-endian byte offset followed by up to MTU − 7 plan bytes; writes must
+arrive in order, and the first write that does not continue where the last one
+ended makes `PLR END` reply `ERR PLR OFFSET`, because a write without response
+has no reply of its own. The backend reads `PLR INFO` (`received`) after every
+4 KB, so a lost write shows at once.
+
+The plan (`firmware/include/song_plan.h`, `Plan/PlanEncoder.cs`) is an 8-byte
+header, format `u16` = 1, record size `u16` = 12, note count `u32`, then one
+12-byte record per note sorted by start: `start_ms u32`, `value u32` (mHz for
+a tone, strength 1–10 for a hit), `length_ms u16` (0 for a hit), `kind u8`
+(bits 0–1 instrument 0 FDD, 1 LSM, 2 HDD; bit 4 hit), `device u8`. The CRC is
+the standard CRC-32 (zlib) over every byte. The ESP32 decodes records while
+they arrive and writes them to its `song` flash partition (16 bytes a note),
+so it keeps no raw copy and RAM holds one 4 KiB block; a failed flash write
+makes `PLR END` reply `ERR PLR STORAGE`. The firmware forgets the song at
+reset. A format other than 1 is refused with `ERR PLR FORMAT`.
+FFF3 throughput on macOS/SimpleBLE is not measured.
+
 ## FFF2: readable snapshot and notifications
 
 Service `0xFFF0`, characteristic `0xFFF2` (Read / Notify). A read returns a JSON
-snapshot. Compatible images advertise `events_version: 1`, `atx_sequence` and
-`firmware_sequence`. The backend reads FFF2 before subscribing to detect this
+snapshot. Compatible images advertise `events_version: 1` and `atx_sequence`. The backend reads FFF2 before subscribing to detect this
 capability, subscribes, then requests a fresh `INFO` through FFF1. It never
 reads FFF2 after subscription. On macOS, SimpleBLE's [read implementation](https://github.com/simpleble/simpleble/blob/main/simpleble/src/backends/macos/PeripheralBaseMacOS.mm)
 waits for another notification when reading a notifying characteristic; an
@@ -107,23 +131,19 @@ minimum 20-byte ATT value payload; multi-byte values are little-endian.
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 1 | Protocol version `1` |
-| 1 | 1 | Type: `1` ATX, `2` firmware, `3` Laboratory state, `4` Laboratory parameters, `5` PWR_OK, `6` panel button |
+| 1 | 1 | Type: `1` ATX, `3` Laboratory state, `4` Laboratory parameters, `5` PWR_OK, `6` panel button |
 | 2 | 4 | Unsigned sequence, per stream and boot |
 | 6 | 1 | ATX: `0` OFF / `1` ON; total frame length 7 |
 | 6 | 1 | PWR_OK: `0` LOW / `1` HIGH; total frame length 7 |
 | 6 | 1 | Panel button: `1` PREV, `2` PLAY, `3` STOP, `4` NEXT, `5`–`7` spare; total frame length 7 |
-| 6 | 1 | Firmware: `0` idle / `1` writing / `2` ready / `3` failed |
-| 7 | 4 | Firmware bytes committed to flash |
-| 11 | 4 | Signed ESP-IDF error; firmware frame length 15 |
 
 ATX events follow GPIO19 output changes from FFF1 commands or the GPIO13
 button. PWR_OK events follow the debounced GPIO36 level (about 50 ms) and have
 their own sequence; a PWR_OK loss also ends active drives (see
 [firmware](FIRMWARE.md#fdd-laboratory)). Panel button events have their own
 sequence; the backend drops them for now (see
-[remote panel](FIRMWARE.md#remote-panel)). The button is sampled and debounced locally every 10 ms. Firmware
-events follow flash state and committed-byte changes; accepted transfer bytes
-are a separate count. Firmware INFO and FFF2 use the same stage mapping.
+[remote panel](FIRMWARE.md#remote-panel)). The button is sampled and debounced locally every 10 ms. Type `2` was
+the BLE OTA flash state and is no longer sent; the backend drops it.
 
 `DeviceState` merges INFO snapshots and notifications under the BLE session
 lock. It rejects malformed, unknown-version, duplicate and older frames, and
@@ -185,9 +205,8 @@ subscription. No Laboratory code reads subscribed FFF2.
 
 ## Compatibility and browser boundary
 
-An older image without `events_version` remains readable and can receive one
-OTA upgrade. It cannot publish FFF2 events, so its flash-ready check uses
-bounded reads. Images advertising event version 1 require a successful FFF2
+An older image without `events_version` remains readable through INFO but
+publishes no FFF2 events. Images advertising event version 1 require a successful FFF2
 subscription. The backend translates device state into JSON snapshots on the
 browser's existing `/ws`; its socket remains open while the ESP32 reboots.
 

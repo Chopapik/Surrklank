@@ -14,7 +14,6 @@ const char *hdd_reply(Result result) {
     case Result::ok: return "HDD OK";
     case Result::bus: return "ERR HDD BUS";
     case Result::busy: return "ERR HDD BUSY";
-    case Result::load: return "ERR HDD LOAD";
     case Result::fault: return "ERR HDD FAULT";
     case Result::active: return "ERR HDD ACTIVE";
     case Result::storage: return "ERR HDD STORAGE";
@@ -133,7 +132,7 @@ void laboratory::lsm_command(const char *text, char *reply, size_t capacity) {
 }
 
 void laboratory::hdd_command(const char *text, char *reply, size_t capacity) {
-    unsigned mask = 0, rate = 0, duration = 0, drive = 0, bpm = 0, bars = 0;
+    unsigned mask = 0, drive = 0, bpm = 0, bars = 0;
     unsigned push[hdd::count] = {};
     char end = 0, digits[hdd::count * 4 + 1] = {}, direction[4] = {};
     static_assert(hdd::count == 8, "HDD PUSH and HDD BEAT carry eight drives");
@@ -154,9 +153,6 @@ void laboratory::hdd_command(const char *text, char *reply, size_t capacity) {
         };
         const auto &d = hdd.drives;
         list("state", [&](int i, char *at, size_t room) { return snprintf(at, room, "\"%s\"", hdd::name(d[i].phase)); });
-        list("frequency_hz", [&](int i, char *at, size_t room) { return snprintf(at, room, "%.3f", d[i].rate / 1000.0); });
-        list("duration_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%lu", (unsigned long)d[i].duration); });
-        list("elapsed_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%lu", (unsigned long)d[i].elapsed); });
         list("push_ms", [&](int i, char *at, size_t room) { return snprintf(at, room, "%u", hdd.push_ms[i]); });
         const auto &beat = hdd.beat;
         if (used < capacity)
@@ -169,8 +165,6 @@ void laboratory::hdd_command(const char *text, char *reply, size_t capacity) {
     if (sscanf(text, "HDD PUSH %u,%u,%u,%u,%u,%u,%u,%u %c", &push[0], &push[1], &push[2], &push[3], &push[4], &push[5],
                &push[6], &push[7], &end) == 8)
         result = instruments::set_hdd_push(push);
-    else if (sscanf(text, "HDD PLAY %u %u %u %c", &mask, &rate, &duration, &end) == 3 && mask < (1u << hdd::count))
-        result = instruments::hdd_play(Mode::laboratory, hdd::Mask(mask), rate, duration);
     else if (sscanf(text, "HDD HIT %u %c", &mask, &end) == 1 && mask < (1u << hdd::count))
         result = instruments::hdd_hit(Mode::laboratory, hdd::Mask(mask));
     else if (sscanf(text, "HDD BEAT %u %u %32[0-9A-F] %c", &bpm, &bars, digits, &end) == 3 &&

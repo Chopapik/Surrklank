@@ -7,6 +7,7 @@ import { describeActuators } from './features/atx/power';
 import { ServiceSection } from './features/service/ServiceSection';
 import { HddSection } from './features/hdd/HddSection';
 import { LsmSection } from './features/lsm/LsmSection';
+import { PlayerSection } from './features/player/PlayerSection';
 import { AdvancedSettingsSection } from './features/settings/AdvancedSettingsSection';
 import { controlStyle, preStyle, sectionStyle } from './shared/ui/styles';
 import { firmwareStageLabel, lastFirmwareAt } from './features/firmware/firmwareStage';
@@ -95,6 +96,8 @@ export function App() {
       <LsmSection busy={firmware.busy || uploadPending} />
       <HddSection busy={firmware.busy || uploadPending} />
 
+      <PlayerSection busy={firmware.busy || uploadPending} />
+
       <section className={sectionStyle}>
         <h2 className="text-[20px]">Linie SELECT napędów</h2>
         <p>DS1 dla typowych napędów PC, DS0 dla napędów Amigi. Zmiana jest zapisywana w ESP32 i niedostępna, gdy cokolwiek gra.</p>
@@ -119,11 +122,8 @@ export function App() {
         <select className={controlStyle} aria-label="Port USB" value={selectedPort} onChange={(event) => setSelectedPort(event.target.value)}>
           {ports.map((port) => <option key={port.port} value={port.port}>{port.port}</option>)}
         </select>
-        <button className={controlStyle} disabled={!ready || busy} onClick={() => requestUpload('usb')}>
+        <button className={controlStyle} disabled={!ready || busy} onClick={requestUpload}>
           Kompiluj i wgraj przez USB
-        </button>
-        <button className={controlStyle} disabled={!ready || busy} onClick={() => requestUpload('ota')}>
-          Kompiluj i wgraj przez BLE OTA
         </button>
         <p>{firmwareStageLabel(firmware.stage)}{lastFirmwareAt(firmware) && <span> · {lastFirmwareAt(firmware)}</span>}</p>
         {(error || firmware.error) && <p role="alert">{error || firmware.error}</p>}

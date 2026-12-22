@@ -6,16 +6,10 @@ const labels: Record<string, string> = {
   building: 'Kompilacja…',
   built: 'Skompilowano',
   usb_upload: 'Wgrywanie przez USB…',
-  ble_upload: 'Wgrywanie przez BLE…',
   reconnecting: 'Ponowne łączenie z ESP32…',
-  reconciling_flash: 'Sprawdzanie zapisu…',
-  reconciled_transfer: 'Transfer potwierdzony',
-  flash_reconciled: 'Zapis potwierdzony',
-  verified_flash: 'Zapis zweryfikowany',
   complete: 'Gotowe',
   failed: 'Nieudane',
   cancelled: 'Przerwane',
-  uncertain: 'Wynik niepewny: sprawdź wersję firmware przed ponowieniem',
 };
 
 export const firmwareStageLabel = (stage: string) => labels[stage] ?? stage;
