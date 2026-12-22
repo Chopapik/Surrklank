@@ -5,7 +5,7 @@ Tasks for later, one or two lines each. The task in progress lives in
 
 ## Music player
 
-- [ ] (2026-12-20) Music player in progress on `feature/music-player`: decisions in
+- [ ] (2026-12-20) Music player steps 1-3 are on `main`, step 4 is next: decisions in
   `docs/decisions/music-player.md`, current step in `.claude/NOW.md`.
 
 ## Instrument characterization (planned for January 2027)

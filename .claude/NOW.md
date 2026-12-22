@@ -1,22 +1,22 @@
 # NOW: design the Music player (MIDI -> plan -> ESP32 playback)
 Goal: MIDI file plays on FDD/LSM/HDD; backend arranges with provenance per
 note, ESP32 plays the plan on its own clock and reports progress.
-Done: design agreed (docs/decisions/music-player.md). Step 1 (efe3eca):
-MIDI reader + ArrangerA + track table. Step 2 (0243c0f): firmware
-song_sequencer and FDD song mode. Step 3 (this commit): FFF3 upload
-(firmware song_plan.cpp + player_mode.cpp, PLR commands; backend
-PlanEncoder, LoadSongUseCase, PlayerDeviceService) and UI controls
-(Wyślij do ESP32, Graj/Wznów, Pauza, Od początku, Stop, position).
+Done: steps 1-3 (docs/decisions/music-player.md), merged to main: MIDI reader,
+arranger A v3 (chords split per part), firmware song_sequencer, FFF3 upload
+(song_plan.cpp + player_mode.cpp, PLR commands), UI controls, mapping saved
+per MIDI file with JSON export/import, per-note device table, browser
+preview, seek bar and note map. HDD plays drums only; BLE OTA is removed.
 In progress: nothing half-made.
-Next step: user flashes the firmware over USB (OTA is removed; the first
-flash also writes the new single-app partition table) and, only with the user's word,
-a bench test: send flcl.mid, play, pause, stop; then step 4 (panel
-PLAY/PREV/STOP while a song is loaded, per-note FFF2 reports).
+Next step: step 4 (panel PLAY/PREV/STOP while a song is loaded, per-note
+FFF2 reports). Flashing (USB; the first flash also writes the new partition
+table) and bench tests only with the user's word.
 Dead ends: HDD grid upload over FFF1 text (about 3.5 s for 64 steps x 4
 drives); DryWetMIDI's writer splits meta events into their own chunk, so test
 files are built type 1 with a tempo chunk or written SingleTrack.
 Waiting for user: understanding checks marked open in the log.
-Unverified: nothing of the player ran on hardware: FFF3 throughput and lost
+Unverified: commit d7746f8 records the user's bench listening (Bad Apple,
+FLCL, Police, Radiohead) but no measurements; ask what was run. No record
+of a hardware check for: FFF3 throughput and lost
 writes on macOS, songs now stored in the 1 MiB `song` flash partition
 (needs a USB flash for the new partition table; sector erase
 stalls during upload and mmap on the device are untested), 2 ms select lead, ramp after rests, CPU
