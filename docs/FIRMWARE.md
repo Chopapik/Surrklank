@@ -537,7 +537,8 @@ over [FFF3](BLE-PROTOCOL.md#fff3-song-plan-upload); `player_mode.cpp` (modes
 layer) decodes it with `song_plan.cpp` and turns the `PLR` commands into
 `instruments::song_*` calls. `PLR BEGIN` first calls `song_unload`, which is
 refused while the song plays or pauses, because the sequencer reads the notes
-in place.
+in place, and while any other instrument is active (or an FDD batch is
+prepared), because the flash writes of an upload stall motion.
 
 - The notes live in the 1 MiB `song` flash partition (16 bytes a note, at most
   65536), because a dense MIDI file arranges to over 10000 notes and the heap
@@ -548,8 +549,8 @@ in place.
   is dropped before the next upload, because writes under a live mapping could
   leave stale notes in the cache.
 - Every sector erase and write (about 50 ms) pauses code running from flash on
-  both cores, so an upload may stall a Laboratory tone or HDD beat; the song
-  itself never plays during an upload. A failed erase or write ends the upload
+  both cores, which would stall a Laboratory tone or HDD beat, so an upload
+  starts only when nothing is active. A failed erase or write ends the upload
   with `ERR PLR STORAGE`.
 - The song still counts as gone after a reset: the firmware does not reload
   the partition at boot, because the backend would not know which plan is on
@@ -602,7 +603,7 @@ refusals), `test_song_sequencer.py` (validation, legato, rests, pause,
 resume, PREV, STOP, homing and FDD failures, refused and late notes),
 `test_fdd.py` (song mode of the FDD engine with a simulated head), and
 `test_instruments.py` (player ownership, the ATX lock through rests and
-`song_unload` refused while the song plays).
+`song_unload` refused while the song or a Laboratory instrument is active).
 Nothing of the player has run on hardware.
 
 ## Remote panel

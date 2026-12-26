@@ -20,8 +20,7 @@ of a hardware check for: FFF3 throughput and lost
 writes on macOS, songs now stored in the 1 MiB `song` flash partition
 (needs a USB flash for the new partition table; sector erase
 stalls during upload and mmap on the device are untested), 2 ms select lead, ramp after rests, CPU
-load. backend/checks/test_laboratory_timing.py fails before this work (its
-fake LaboratoryState lacks DeviceCount).
+load.
 Read first: docs/decisions/music-player.md, docs/BLE-PROTOCOL.md#fff3-song-plan-upload,
 docs/FIRMWARE.md#music-player-sequencer, firmware/src/player_mode.cpp,
 backend/Features/Player/PlayerDeviceService.cs.

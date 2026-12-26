@@ -116,7 +116,7 @@ Run these after a change; they need no hardware:
 dotnet build backend/Surrklank.csproj
 npm --prefix frontend run build
 npm --prefix frontend test
-for t in backend/checks/test_*.py firmware/tests/test_*.py; do python3 "$t" || break; done
+failed=; for t in backend/checks/test_*.py firmware/tests/test_*.py; do python3 "$t" || failed="$failed $t"; done; echo "failed:${failed:- none}"
 pio run -d firmware -e esp32
 ```
 

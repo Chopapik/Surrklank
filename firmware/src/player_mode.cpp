@@ -64,7 +64,8 @@ void begin(uint32_t total, char *reply, size_t size) {
     const esp_partition_t *part = partition();
     if (!part || part->erase_size != 4096 || size_t(total) * sizeof(song::Note) > part->size)
         return error_reply(reply, size, "memory");
-    // The old notes may still be playing; they are replaced only when the song is over.
+    // The old notes may still be playing, and every sector erase would stall a
+    // Laboratory tone, so an upload starts only when nothing is active.
     if (!instruments::song_unload())
         return error_reply(reply, size, "busy");
     unmap();

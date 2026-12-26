@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { isActive as isHddActive, type HddSnapshot } from '../hdd/hdd.types';
+import { isLaboratoryActive, type LaboratoryMessage } from '../laboratory/laboratory.types';
+import { isActive as isLsmActive, type LsmSnapshot } from '../lsm/lsm.types';
 import { keyHz, type PreviewNote, type PreviewSound } from './preview';
 
 // GET/POST /api/player/song and PUT /api/player/mapping (snake_case from the backend).
@@ -126,6 +129,12 @@ export const playerStateLabels: Record<PlayerDevice['state'], string> = {
   done: 'skończony',
   error: 'błąd (zatrzymany)',
 };
+
+// The firmware refuses an upload while any Laboratory instrument is active, because writing
+// the song to flash stalls motion; the UI blocks the button with the same rule.
+export const isLaboratoryPlaying = (fdd: LaboratoryMessage, lsm: LsmSnapshot | null, hdd: HddSnapshot | null) =>
+  fdd.devices.some((device) => isLaboratoryActive(device.state)) || isLsmActive(lsm)
+  || isHddActive(hdd) || hdd?.beat.active === true;
 
 // FDD engine errors (fdd::name in the firmware).
 const fddErrorLabels: Record<string, string> = {

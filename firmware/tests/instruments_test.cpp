@@ -645,6 +645,20 @@ int main() {
     assert(instruments::song_status().state == song::State::done);
     run_until_idle();
     assert(!instruments_claimed && instruments::owner() == Mode::idle);
+    // An upload writes flash, which stalls motion: the notes stay while any
+    // Laboratory instrument is active.
+    laboratory::lsm_command("LSM PLAY 1 100000 1000", wide, sizeof(wide));
+    assert(!strcmp(wide, "LSM OK") && !instruments::song_unload());
+    instruments::stop_all();
+    laboratory::hdd_command("HDD BEAT 120 4 00008888000000000000000000000000", wide, sizeof(wide));
+    assert(!strcmp(wide, "HDD OK") && !instruments::song_unload());
+    instruments::stop_all();
+    run_until_idle();
+    laboratory::command("LAB BEGIN 90 1", wide, sizeof(wide));
+    assert(!strcmp(wide, "LAB OK") && !instruments::song_unload()); // a pending batch counts
+    laboratory::command("LAB STOPALL", wide, sizeof(wide));
+    run_until_idle();
+    assert(instruments::song_status().state == song::State::done);
     // A finished song gives its notes up, so a new upload may reuse their memory.
     assert(instruments::song_unload() && instruments::song_status().state == song::State::empty);
     assert(instruments::song_play() == instruments::Result::invalid);

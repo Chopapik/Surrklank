@@ -173,8 +173,8 @@ song::Output &song_out(int64_t now) {
 bool instruments_idle() {
     return !fdd_engine.busy() && !lsm_engine.active() && !hdd_engine.active() && !sequencer.busy();
 }
-// Settings writes and SVC ON wait for this: the flash write holds the guard
-// and would stall motion.
+// Settings writes, the song upload and SVC ON wait for this: a flash write
+// stalls motion.
 bool any_active() {
     return fdd_engine.busy() || fdd_engine.pending || lsm_engine.active() || hdd_engine.active() ||
            sequencer.busy();
@@ -386,7 +386,7 @@ song::Problem instruments::song_load(const song::Note *notes, size_t count) {
 }
 bool instruments::song_unload() {
     motion::Guard guard;
-    if (sequencer.busy())
+    if (any_active())
         return false;
     sequencer.unload();
     return true;

@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { controlStyle, sectionStyle } from '../../shared/ui/styles';
 import { useConnectionStore } from '../connection/connection.store';
+import { useHddStore } from '../hdd/hdd.store';
+import { useLaboratoryStore } from '../laboratory/laboratory.store';
+import { useLsmStore } from '../lsm/lsm.store';
 import { loadPreview, loadSong, playerCommand, remapSong, type PlayerCommand } from './player.api';
 import { usePlayerStore } from './player.store';
 import { NoteMap, rowColors } from './NoteMap';
 import { PartPicker } from './PartPicker';
 import { playPreview, previewPosition, seekPreview, stopPreview, type PreviewNote } from './preview';
 import {
-  arrangerLabel, describeFault, drumPartNames, exportMapping, formatTime, importMapping, manualEdits, maxParts, noteName,
+  arrangerLabel, describeFault, drumPartNames, exportMapping, formatTime, importMapping, isLaboratoryPlaying, manualEdits, maxParts, noteName,
   omissionLabels, partName, planPreview, planRows, playerStateLabels, ruleLabels, songPreview, songRows, trackPreview,
   trackRows, trimDevices, type NoteRow, type PlayerPreview, type PlayerSong, type TrackDevices,
 } from './player.types';
@@ -69,6 +72,8 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   const connection = useConnectionStore((state) => state.connection);
   const socketState = useConnectionStore((state) => state.socketState);
   const device = usePlayerStore((state) => state.device);
+  const laboratoryPlaying = isLaboratoryPlaying(useLaboratoryStore((state) => state.snapshot),
+    useLsmStore((state) => state.snapshot), useHddStore((state) => state.snapshot));
   const command = useMutation({ mutationFn: playerCommand, retry: false });
   const error = load.error ?? remap.error ?? command.error;
   const omitted = song ? Object.entries(song.summary.omitted) : [];
@@ -298,7 +303,10 @@ export function PlayerSection({ busy }: { busy: boolean }) {
           skrócono do 60 s: {uploaded.clipped}.</p>
       )}
       {stale && <p>Tabela różni się od utworu na ESP32; wyślij go ponownie.</p>}
-      <button className={controlStyle} disabled={can(song !== null && !holding)} onClick={() => run('upload')}>
+      {live && laboratoryPlaying && !holding && (
+        <p>Laboratorium gra: zatrzymaj FDD, LSM i HDD przed wysłaniem utworu, bo zapis do pamięci ESP32 przerywa granie.</p>
+      )}
+      <button className={controlStyle} disabled={can(song !== null && !holding && !laboratoryPlaying)} onClick={() => run('upload')}>
         Wyślij do ESP32
       </button>{' '}
       <button className={controlStyle}

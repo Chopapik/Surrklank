@@ -17,6 +17,9 @@ export const lsmSnapshotSchema = z.object({
 export type LsmSnapshot = z.infer<typeof lsmSnapshotSchema>;
 export type LsmMotor = z.infer<typeof lsmMotorSchema>;
 
+export const isActive = (snapshot: LsmSnapshot | null) =>
+  snapshot?.lsm.some((motor) => motor.state === 'playing') ?? false;
+
 export const lsmMotors = [1, 2, 3, 4] as const;
 
 const stateLabels: Record<string, string> = {

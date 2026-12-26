@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  importMapping, planPreview, trackPreview, trimDevices, type PlayerPreview, type PlayerSong, type PlayerTrack,
+  importMapping, isLaboratoryPlaying, planPreview, trackPreview, trimDevices, type PlayerPreview, type PlayerSong, type PlayerTrack,
 } from './player.types';
 
 const track = (drums: boolean): PlayerTrack => ({
@@ -39,6 +39,25 @@ describe('player preview notes', () => {
       { track: 1, name: 'Drums', devices: ['HDD 1', null, 'HDD 3'] }] });
     expect(importMapping(file, song).overrides).toEqual([
       { track: 0, devices: [['LSM 1', 'FDD 10']] }, { track: 1, devices: [['HDD 1'], [], ['HDD 3']] }]);
+  });
+});
+
+describe('upload guard', () => {
+  it('counts any active FDD, LSM or HDD, but not a finished one', () => {
+    const fdd = (state: 'parked' | 'ready') => ({ type: 'laboratory' as const, available: true, supported: true,
+      devices: [{ device_type: 'fdd' as const, device: 1, sequence: 1, batch: 1, state, frequency_hz: 100, duration_ms: 1000,
+        elapsed_ms: 0, track0: true, left_track0: false, toward_zero: false, steps_issued: 0, return_steps: 0,
+        position_estimate: 0, error_code: 0, message: null }] });
+    const lsm = (state: string) => ({ drive: null,
+      lsm: [{ state, error: 'none', frequency_hz: 100, duration_ms: 1000, elapsed_ms: 0, steps: 0 }] });
+    const hdd = (state: string, active = false) => ({ state: [state], push_ms: [30], reversed: 0,
+      beat: { active, bpm: 120, bars: 4, step: 1 } });
+    expect(isLaboratoryPlaying(fdd('parked'), null, null)).toBe(false);
+    expect(isLaboratoryPlaying(fdd('parked'), lsm('stopped'), hdd('idle'))).toBe(false);
+    expect(isLaboratoryPlaying(fdd('ready'), null, null)).toBe(true);
+    expect(isLaboratoryPlaying(fdd('parked'), lsm('playing'), null)).toBe(true);
+    expect(isLaboratoryPlaying(fdd('parked'), null, hdd('hit'))).toBe(true);
+    expect(isLaboratoryPlaying(fdd('parked'), null, hdd('idle', true))).toBe(true);
   });
 });
 

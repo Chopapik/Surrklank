@@ -61,7 +61,7 @@ public static class LoadSongUseCase
     public static InvalidOperationException Refused(string reply) => new(reply switch
     {
         "ERR COMMAND" => "The firmware has no music player; upload the current firmware",
-        "ERR PLR BUSY" => "A song is playing or paused on the ESP32; stop it first",
+        "ERR PLR BUSY" => "A song or a Laboratory instrument is active on the ESP32; stop it first",
         "ERR PLR MEMORY" => "The ESP32 has no song flash partition for this many notes; flash the current firmware over USB",
         "ERR PLR STORAGE" => "The ESP32 could not write the song to its flash; try again",
         "ERR PLR OFFSET" => "A song write was lost on the way; try again",

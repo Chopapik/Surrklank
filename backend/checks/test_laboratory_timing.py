@@ -47,7 +47,7 @@ namespace Surrklank.Features.Connection {
  }
 }
 namespace Surrklank.Features.Laboratory {
- public class LaboratoryState { public LaboratorySnapshot Snapshot()=>new(); public void MarkUncertain(){} }
+ public class LaboratoryState { public int DeviceCount=>12; public LaboratorySnapshot Snapshot()=>new(); public void MarkUncertain(){} }
  public record LaboratorySnapshot(bool Supported=true);
  public class PlayLaboratoryBatchUseCase {
   public Task<uint> ExecuteAsync(Surrklank.Features.Laboratory.DTOs.LaboratoryPlayRequestDto request, CancellationToken token)=>Task.FromResult(1u);
