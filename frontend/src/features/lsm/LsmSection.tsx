@@ -23,12 +23,12 @@ export function LsmSection({ busy }: { busy: boolean }) {
   const service = connection?.service === true;
 
   return (
-    <section className={sectionStyle}>
-      <h2 className="text-[20px]">Laboratorium LSM</h2>
+    <section id="lsm" className={sectionStyle}>
+      <h2 className="text-[20px]">LSM</h2>
       <p>Silniki krokowe z napędów optycznych bez karetki i krańcówki, LSM 1–4 = moduł aktuatorów 3, gniazda M1–M4.
         1–300 Hz · 1–60000 ms · wał kręci się w jedną stronę przez cały czas tonu, potem sterownik zasypia.
         Jedna częstotliwość dla zaznaczonych; startują razem, niezależnie od FDD.
-        Sposób zasilania cewek ustawiasz w sekcji Ustawienia zaawansowane.</p>
+        Sposób zasilania cewek ustawiasz w Ustawieniach.</p>
       {!live && <p>Połącz firmware obsługujące LSM.</p>}
       <table className="w-full text-left">
         <thead><tr><th>Wybór</th><th>Stan</th><th></th></tr></thead>

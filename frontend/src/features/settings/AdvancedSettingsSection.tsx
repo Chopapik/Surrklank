@@ -14,7 +14,7 @@ export function AdvancedSettingsSection({ busy }: { busy: boolean }) {
 
   return (
     <section className={sectionStyle}>
-      <h2 className="text-[20px]">Ustawienia zaawansowane</h2>
+      <h2 className="text-[20px]">Cewki LSM</h2>
       <p>Zapisywane w ESP32. Zmiana jest niedostępna, gdy cokolwiek gra.</p>
       {drive === null ? <p>Połącz firmware obsługujący ustawienie cewek LSM.</p> : (
         <label>Cewki LSM{' '}

@@ -32,6 +32,15 @@ server; Linux needs BlueZ and D-Bus. Check the library's Business Source License
 
 ## Use the device
 
+The page has four views, linked in the top bar: **Granie** (the music player),
+**Laboratorium** (FDD, LSM, HDD tests), **Ustawienia** (SELECT lines, LSM
+coils) and **Serwis** (connection details, firmware, service mode). The bar
+stays on screen in every view, because connection, ATX, what plays and Stop
+must be reachable from anywhere. **Stop wszystko** sends every stop command,
+what plays first: the song, FDD, LSM, HDD and the service outputs. They go over
+BLE one after another, so it is not an emergency stop: the panel's STOP button
+works without the app.
+
 The ESP32 advertises the compatibility name `EM-MIDI-IDF`. The application scans
 and connects automatically, including after link loss. **Disconnect** pauses
 automatic connection until **Connect** is selected. **Ping** is manual; there is
@@ -46,7 +55,7 @@ because the ESP32 refuses ATX OFF then. See [wiring](WIRING.md).
 ATX ON needs the remote panel connected when the ESP32 starts; otherwise the
 app shows that the panel is not connected or not responding. The panel's STOP
 button stops every drive even without the app.
-The ATX section also shows PWR_OK, the supply's own rail-good signal, and
+**Serwis** also shows PWR_OK, the supply's own rail-good signal; the top bar
 alerts while ATX is ON without it; the modules stay disconnected until PWR_OK
 returns. It lists each actuator module as responding, not responding or
 reporting a DRV8833 fault (over-current or over-temperature, not a missing
@@ -79,13 +88,13 @@ same `/ws`. Stop and wait for parking
 before switching ATX off or uploading firmware. The physical ATX button is
 ignored while Laboratory owns the drives.
 
-**Laboratorium LSM** starts the chosen LSM 1–4 (actuator module 3, M1–M4;
+**LSM** in Laboratorium starts the chosen LSM 1–4 (actuator module 3, M1–M4;
 see the [chain map](WIRING.md#actuator-chain-map))
 together at one frequency (1–300 Hz) for 1–60000 ms, separately from FDD. The
 shafts turn one way; there is no homing. A DRV8833 fault, or an actuator branch
 with no module connected, refuses the start. See [LSM Laboratory](FIRMWARE.md#lsm-laboratory).
 
-**Laboratorium HDD** plays hard-drive head coils, HDD 1–8 (actuator modules 1
+**HDD** in Laboratorium plays hard-drive head coils, HDD 1–8 (actuator modules 1
 and 2, M1–M2) as drums: a single hit per drive or a 16-step rhythm with BPM and
 bars (no tones). **Siła** is the hit strength in
 milliseconds (1–2000). Playing also needs ATX ON, PWR_OK and service mode off. If a hit

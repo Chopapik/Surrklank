@@ -34,8 +34,8 @@ export function HddSection({ busy }: { busy: boolean }) {
   const beat = describeBeat(snapshot);
 
   return (
-    <section className={sectionStyle}>
-      <h2 className="text-[20px]">Laboratorium HDD</h2>
+    <section id="hdd" className={sectionStyle}>
+      <h2 className="text-[20px]">HDD</h2>
       <p>Cewki głowic dysków, HDD 1–8 = moduły aktuatorów 1 i 2, gniazda M1–M2. Cewka wypycha ramię, gumka ściąga je
         do parkowania, a ramię stuka: HDD gra tylko perkusję.</p>
       {!live && <p>Połącz firmware obsługujące HDD.</p>}
@@ -74,7 +74,7 @@ export function HddSection({ busy }: { busy: boolean }) {
         Stop wszystkie HDD
       </button>
 
-      <h3 className="text-[18px]">Rytm</h3>
+      <h3 id="rytm" className="text-[18px]">Rytm HDD</h3>
       <p>Takt ma 16 kroków (szesnastki). Rytm odmierza ESP32, nie przeglądarka.</p>
       <p>Gotowy rytm:{' '}{beatPresets.map((preset) => (
         <button key={preset.name} className={controlStyle} onClick={() => {

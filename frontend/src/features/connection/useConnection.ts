@@ -17,7 +17,8 @@ export function useConnection() {
   const lastKnownState = useConnectionStore((state) => state.lastKnownState);
   const ready = socketState === 'ready';
   const state = ready && statusReady ? connection?.state ?? 'unknown' : lastKnownState ?? 'unknown';
-  const statusLabel = ready && state === 'unknown' && connection?.discovery === 'unavailable'
+  // While the application is unreachable nothing is connecting, so "Łączenie…" would be false.
+  const statusLabel = socketState === 'offline' && lastKnownState === null ? 'Nieznany' : ready && state === 'unknown' && connection?.discovery === 'unavailable'
     ? 'Stan BLE nieznany'
     : statusLabels[state];
   const socketLabel = ready

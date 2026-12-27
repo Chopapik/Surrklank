@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -14,6 +14,9 @@ import type { ServiceSnapshot } from './features/service/service.types';
 import { useServiceStore } from './features/service/service.store';
 import type { HddSnapshot } from './features/hdd/hdd.types';
 import type { LsmSnapshot } from './features/lsm/lsm.types';
+
+// Every view stays mounted and only one is visible; most tests check behavior, not the view.
+configure({ defaultHidden: true });
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -101,6 +104,7 @@ describe('Surrklank interface', () => {
   beforeEach(() => {
     FakeWebSocket.instances = [];
     localStorage.clear();
+    window.location.hash = '';
     useConnectionStore.setState({ connection: null, socketState: 'waiting', statusReady: false, lastKnownState: null });
     useServiceStore.setState({ snapshot: null });
     usePlayerStore.setState({ device: null });
@@ -118,7 +122,7 @@ describe('Surrklank interface', () => {
   it('keeps browser readiness independent of ESP32 readiness', async () => {
     const { socket } = renderApp();
     act(() => socket.receive({ ...connected, state: 'connecting', connected: false }));
-    expect(screen.getByText('Połączenie z aplikacją aktywne')).toBeTruthy();
+    expect(screen.queryByText('Łączenie z aplikacją…')).toBeNull();
     expect((screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole('button', { name: 'Ping' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -209,7 +213,7 @@ describe('Surrklank interface', () => {
     for (const state of ['preparing', 'playing', 'paused'] as const) {
       act(() => socket.receive(on, idleFirmware, null, null, null, player(state)));
       expect(toggle.disabled).toBe(true);
-      expect(screen.getByRole('status').textContent).toMatch(/Kliknij Stop w odtwarzaczu/);
+      expect(screen.getByRole('status').textContent).toMatch(/po zatrzymaniu utworu/);
     }
     act(() => socket.receive(on, idleFirmware, null, { lsm: [motor], drive: null }, null, player('loaded')));
     expect(toggle.disabled).toBe(true);
@@ -237,11 +241,11 @@ describe('Surrklank interface', () => {
     useConnectionStore.setState({ lastKnownState: 'connected' });
     const { socket } = renderApp();
     expect(screen.getByRole('heading', { name: 'Surrklank' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Połączony' })).toBeTruthy();
+    expect(screen.getByText('Połączony')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Ping' }) as HTMLButtonElement).disabled).toBe(true);
 
     act(() => socket.receive({ ...connected, state: 'scanning', connected: false, discovery: 'searching' }));
-    expect(screen.getByRole('heading', { name: 'Połączony' })).toBeTruthy();
+    expect(screen.getByText('Połączony')).toBeTruthy();
     await establishConnection(socket);
     expect(socket.send).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Ping' }));
@@ -576,6 +580,45 @@ describe('Surrklank interface', () => {
     expect(button('Graj').disabled).toBe(false); // the firmware starts again from error, without a new upload
   });
 
+  it('shows one view at a time and keeps its state when the view changes', async () => {
+    renderApp();
+    const visible = (role: string, name: string) => screen.queryByRole(role, { name, hidden: false });
+    const open = (hash: string) => act(() => {
+      window.location.hash = hash;
+      window.dispatchEvent(new Event('hashchange'));
+    });
+    expect(visible('heading', 'Utwór')).toBeTruthy();
+    expect(visible('heading', 'FDD')).toBeNull();
+    expect(visible('link', '» Granie')?.getAttribute('aria-current')).toBe('page');
+    open('laboratorium');
+    fireEvent.change(screen.getByLabelText('Hz FDD 1'), { target: { value: '110' } });
+    expect(visible('heading', 'Utwór')).toBeNull();
+    open('rytm'); // a link inside Laboratory
+    expect(visible('heading', 'Rytm HDD')).toBeTruthy();
+    open('serwis');
+    expect(visible('heading', 'Firmware')).toBeTruthy();
+    expect(visible('button', 'Stop wszystko')).toBeTruthy();
+    open('laboratorium');
+    expect((screen.getByLabelText('Hz FDD 1') as HTMLInputElement).value).toBe('110');
+  });
+
+  it('stops everything with one button, what plays first, even when one stop fails', async () => {
+    const { socket } = renderApp();
+    const button = () => screen.getByRole('button', { name: 'Stop wszystko' }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true); // not connected
+    await establishConnection(socket);
+    const hdd = { state: ['beat'], push_ms: [10], reversed: 0, beat: { active: true, bpm: 120, bars: 4, step: 3 } };
+    const motor = { state: 'idle', error: '', frequency_hz: 0, duration_ms: 0, elapsed_ms: 0, steps: 0 };
+    act(() => socket.receive(connected, idleFirmware, null, { lsm: [motor], drive: null }, hdd));
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockClear();
+    fetchMock.mockImplementation(async (url) => new Response('{}', { status: url === '/api/hdd/stop/all' ? 503 : 200 }));
+    fireEvent.click(button());
+    await screen.findByText(/Nie potwierdzono zatrzymania: HDD\./);
+    // No player firmware and no service mode here, so their stops are not sent.
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/hdd/stop/all', '/api/laboratory/stop/all', '/api/lsm/stop/all']);
+  });
+
   it('blocks the upload until table changes are applied or undone', async () => {
     const { socket } = await loadDemoSong(null);
     const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
@@ -669,7 +712,7 @@ describe('Surrklank interface', () => {
     const { socket } = renderApp();
     await establishConnection(socket);
     act(() => socket.close());
-    expect(screen.getByRole('heading', { name: 'Połączony' })).toBeTruthy();
+    expect(screen.getByText('Połączony')).toBeTruthy();
     expect(screen.getByText(/pokazano ostatnio znany stan/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Ping' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -682,7 +725,7 @@ describe('Surrklank interface', () => {
     await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2), { timeout: 2500 });
     const newSocket = FakeWebSocket.instances[1];
     act(() => socket.receive({ ...connected, state: 'disconnected', connected: false }));
-    expect(screen.getByRole('heading', { name: 'Połączony' })).toBeTruthy();
+    expect(screen.getByText('Połączony')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Ping' }) as HTMLButtonElement).disabled).toBe(true);
 
     await establishConnection(newSocket);

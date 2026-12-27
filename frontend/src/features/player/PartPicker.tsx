@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { controlStyle } from '../../shared/ui/styles';
+import { compactStyle, controlStyle } from '../../shared/ui/styles';
 import { deviceGroups } from './player.types';
 
 interface PartPickerProps {
@@ -45,7 +45,7 @@ export function PartPicker({ label, drums, devices, ownOthers, usedBy, onChange 
 
   return (
     <div ref={box} className="relative inline-block align-middle">
-      <button className={controlStyle + ' w-[120px] text-left whitespace-nowrap overflow-hidden text-ellipsis'}
+      <button className={compactStyle + ' w-[84px] text-left whitespace-nowrap overflow-hidden text-ellipsis'}
         aria-label={label} aria-haspopup="true" aria-expanded={open} title={`${label}: ${shown}`}
         onClick={() => setOpen(!open)}>{shown} ▾</button>
       {open && (

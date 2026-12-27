@@ -3,11 +3,17 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 
+/* Anchors and focused controls must not hide under the sticky top bar. */
+html { scroll-padding-top: 160px; }
+
 body {
   font: 16px Arial, sans-serif;
   max-width: 760px;
-  margin: 35px auto;
+  margin: 0 auto 35px;
   padding: 0 20px;
   color: #fff;
   background: #000;
 }
+
+/* The top bar already draws a line above the first section of a view. */
+main > section:first-child { border-top: 0; margin-top: 0; }

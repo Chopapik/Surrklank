@@ -34,7 +34,7 @@ export function useDeviceControls() {
   if (maintenance) {
     busyReason = 'Trwa aktualizacja firmware. Sterowanie ATX i inne operacje są teraz niedostępne.';
   } else if (songHolding) {
-    busyReason = 'Utwór zajmuje instrumenty. Kliknij Stop w odtwarzaczu, żeby zmienić ATX.';
+    busyReason = 'ATX zmienisz po zatrzymaniu utworu.';
   } else if (laboratoryActive) {
     busyReason = 'Laboratorium pracuje. Zatrzymaj napędy i zaczekaj na zaparkowanie przed zmianą ATX lub firmware.';
   } else if (instrumentsPlaying) {
@@ -47,5 +47,5 @@ export function useDeviceControls() {
     pingText = ping.ok ? `Ostatni ping: ${ping.reply} · ${ping.rtt_ms} ms` : ping.error ?? '';
   }
 
-  return { sendAction, atx, connectionState, firmwareState, busy, atxLocked, busyReason, pingText };
+  return { sendAction, atx, connectionState, firmwareState, busy, maintenance, atxLocked, busyReason, pingText };
 }

@@ -59,6 +59,11 @@ components for LSM Laboratory, HDD Laboratory, advanced settings (LSM coil
 drive) and service mode (`features/lsm/LsmSection.tsx`, `features/hdd/HddSection.tsx`,
 `features/settings/AdvancedSettingsSection.tsx`, `features/service/ServiceSection.tsx`), with behavior in feature hooks and
 stores and HTTP operations in each feature's `.api.ts` module.
+`TopBar.tsx` stays on screen; `useView` picks one of the four views from the
+address (`#granie`, `#laboratorium`, `#ustawienia`, `#serwis`). Hidden views stay
+mounted, because a loaded song and unapplied table edits live in component
+state. `useStopAll` calls the existing stop routes one by one, because BLE takes
+one command at a time.
 `useDeviceControls` coordinates availability and labels across connection, ATX
 and firmware features. Shared
 HTTP error decoding lives in `shared/http/readResponse.ts`. Zod schemas at the
