@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -26,7 +27,7 @@ public sealed class PlatformIoToolchain(IWebHostEnvironment environment) : IFirm
         }
 
         if (process.ExitCode != 0)
-            throw new InvalidOperationException("Could not list USB ports: " + await stderr);
+            throw new InvalidOperationException("Nie udało się odczytać portów USB. Odłącz i podłącz ESP32, a potem odśwież stronę. Szczegóły: " + await stderr);
 
         using var json = JsonDocument.Parse(await output);
         return json.RootElement.EnumerateArray()
@@ -44,7 +45,7 @@ public sealed class PlatformIoToolchain(IWebHostEnvironment environment) : IFirm
         await RunAsync(["run", "-d", "firmware", "-e", "esp32"], logPath, reportOutput, cancellationToken);
         byte[] image = await File.ReadAllBytesAsync(Path.Combine(_root, "firmware/.pio/build/esp32/firmware.bin"), cancellationToken);
         if (image.Length < 256 || image[0] != 0xE9)
-            throw new InvalidOperationException("Invalid ESP32 application image");
+            throw new InvalidOperationException("Kompilacja nie dała poprawnego pliku firmware. Usuń folder firmware/.pio/build i spróbuj ponownie.");
 
         return new FirmwareBuild(image, Convert.ToHexStringLower(image.AsSpan(176, 32)),
             Convert.ToHexStringLower(SHA256.HashData(image)), Math.Round(watch.Elapsed.TotalSeconds, 3));
@@ -60,7 +61,7 @@ public sealed class PlatformIoToolchain(IWebHostEnvironment environment) : IFirm
         byte[] image = await File.ReadAllBytesAsync(Path.Combine(_root, "firmware/.pio/build/esp32/firmware.bin"),
             cancellationToken);
         if (image.Length < 256 || image[0] != 0xE9)
-            throw new InvalidOperationException("Invalid ESP32 application image");
+            throw new InvalidOperationException("Kompilacja nie dała poprawnego pliku firmware. Usuń folder firmware/.pio/build i spróbuj ponownie.");
         return Convert.ToHexStringLower(image.AsSpan(176, 32));
     }
 
@@ -75,7 +76,11 @@ public sealed class PlatformIoToolchain(IWebHostEnvironment environment) : IFirm
         };
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
-        return Process.Start(start) ?? throw new InvalidOperationException("PlatformIO Core is not installed");
+        try { return Process.Start(start)!; }
+        catch (Win32Exception ex)
+        {
+            throw new InvalidOperationException("Nie znaleziono programu PlatformIO (polecenie pio). Zainstaluj PlatformIO Core i uruchom aplikację ponownie.", ex);
+        }
     }
 
     private async Task RunAsync(string[] arguments, string logPath, Action<string> reportOutput,
@@ -107,7 +112,7 @@ public sealed class PlatformIoToolchain(IWebHostEnvironment environment) : IFirm
             await Task.WhenAll(ReadOutputAsync(process.StandardOutput), ReadOutputAsync(process.StandardError),
                 process.WaitForExitAsync(timeout.Token));
             if (process.ExitCode != 0)
-                throw new InvalidOperationException($"Build/upload failed ({process.ExitCode}); log: {logPath}");
+                throw new InvalidOperationException($"Kompilacja albo wgrywanie nie powiodło się (kod {process.ExitCode}). Sprawdź kabel USB i port; przyczyna jest na końcu logu: {logPath}");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -116,7 +121,7 @@ public sealed class PlatformIoToolchain(IWebHostEnvironment environment) : IFirm
                 process.Kill(true);
                 await process.WaitForExitAsync();
             }
-            throw new TimeoutException($"Build/upload timed out; log: {logPath}");
+            throw new TimeoutException($"Kompilacja albo wgrywanie trwało ponad 20 minut i zostało przerwane. Sprawdź kabel USB i spróbuj ponownie; log: {logPath}");
         }
         catch
         {

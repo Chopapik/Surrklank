@@ -26,7 +26,7 @@ public sealed class PlayerService(IArranger arranger, IPlayerMappingStore mappin
     {
         lock (_sync)
             return _song is null || _plan is null
-                ? throw new InvalidOperationException("Load a MIDI file first")
+                ? throw new InvalidOperationException("Najpierw wczytaj plik MIDI.")
                 : new CurrentPlan(_song.Name, _revision, _plan);
     }
 
@@ -65,7 +65,7 @@ public sealed class PlayerService(IArranger arranger, IPlayerMappingStore mappin
     {
         lock (_sync)
         {
-            Song song = _song ?? throw new InvalidOperationException("Load a MIDI file first");
+            Song song = _song ?? throw new InvalidOperationException("Najpierw wczytaj plik MIDI.");
             PerformancePlan plan = arranger.Arrange(song, overrides);
             var names = song.Tracks.ToDictionary(track => track.Index, track => track.Name);
             _mappingFile = mappings.Save(new SavedSongMapping(song.Name, plan.Arranger.ToString(), overrides

@@ -83,23 +83,23 @@ public sealed partial class ArrangerA : IArranger
         foreach (TrackOverride manual in overrides)
         {
             SongTrack track = song.Tracks.ElementAtOrDefault(manual.Track)
-                ?? throw new ArgumentException($"The song has no track {manual.Track}");
+                ?? throw new ArgumentException($"W utworze nie ma ścieżki numer {manual.Track}. Wczytaj plik MIDI ponownie.");
             if (result.ContainsKey(track.Index))
-                throw new ArgumentException($"Track {track.Name} is mapped twice");
+                throw new ArgumentException($"Ścieżka {track.Name} ma dwa przypisania. Zostaw jedno.");
             // An empty part in the middle stays (part 2 may be left out), trailing ones are dropped.
             var parts = manual.Parts.Reverse().SkipWhile(part => part.Count == 0).Reverse().ToList();
             var chosen = parts.SelectMany(part => part).ToList();
             if (track.IsDrums && chosen.Any(device => device.Instrument != Instrument.Hdd))
-                throw new ArgumentException($"Drum track {track.Name} plays only on HDD");
+                throw new ArgumentException($"Perkusja ({track.Name}) gra tylko na HDD. Wybierz dla niej HDD.");
             if (!track.IsDrums && chosen.Any(device => device.Instrument == Instrument.Hdd))
-                throw new ArgumentException($"HDD plays only drum hits, not track {track.Name}");
+                throw new ArgumentException($"HDD grają tylko perkusję. Wybierz FDD albo LSM dla ścieżki {track.Name}.");
             if (track.IsDrums && parts.Count > NoteParts.DrumParts)
-                throw new ArgumentException($"Drum track {track.Name} has only kick, snare and cymbal parts");
+                throw new ArgumentException($"Perkusja ({track.Name}) ma tylko trzy części: stopę, werbel i talerze. Usuń pozostałe.");
             if (chosen.Distinct().Count() != chosen.Count)
-                throw new ArgumentException($"Track {track.Name} lists a device twice");
+                throw new ArgumentException($"Ścieżka {track.Name} ma to samo urządzenie dwa razy. Zostaw je w jednej części.");
             foreach (Device device in chosen)
                 if (!taken.Add(device))
-                    throw new ArgumentException($"{device} is mapped to two tracks");
+                    throw new ArgumentException($"{device} jest przypisane do dwóch ścieżek. Zostaw je w jednej.");
             result[track.Index] = new TrackAssignment(track.Index, parts,
                 track.IsDrums ? Voice.Hit : Voice.Tone, chosen.Count == 0 ? "skipped" : "manual");
         }

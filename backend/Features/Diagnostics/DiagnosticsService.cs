@@ -12,12 +12,13 @@ public sealed class DiagnosticsService(IDeviceConnection connection, LaboratoryS
         if (enabled && laboratory.HasActivity)
             throw new DeviceBusyException("laboratory");
         if (connection.Snapshot().BusTest is null)
-            throw new InvalidOperationException("Bus test is unavailable; connect compatible firmware first");
+            throw new InvalidOperationException("Test magistrali jest niedostępny. Połącz ESP32, a jeśli jest połączony, wgraj aktualne firmware.");
         string command = enabled ? "BUS TEST ON" : "BUS TEST OFF";
         var reply = await operation.SendCommandAsync(command, cancellation);
         connection.SetDevice(await operation.ReadInfoAsync(cancellation));
         if (reply != command)
             throw new InvalidOperationException(reply == "ERR BUS BUSY"
-                ? "Bus test needs service mode, ATX ON with PWR_OK and no active drive" : reply);
+                ? "Test magistrali wymaga trybu serwisowego, włączonego ATX z PWR_OK i zatrzymanych napędów. Sprawdź to i spróbuj ponownie."
+                : DeviceReply.Explain(reply));
     }
 }

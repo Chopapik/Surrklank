@@ -20,10 +20,10 @@ public sealed partial record Device(Instrument Instrument, int Number)
     {
         Match match = DevicePattern().Match(text);
         if (!match.Success || !Enum.TryParse(match.Groups[1].Value, true, out Instrument instrument))
-            throw new FormatException($"Unknown device \"{text}\"; write FDD 1-12, LSM 1-4 or HDD 1-8");
+            throw new FormatException($"Nieznane urządzenie „{text}”. Dostępne są FDD 1–12, LSM 1–4 i HDD 1–8.");
         int number = int.Parse(match.Groups[2].Value);
         if (number < 1 || number > Counts[instrument])
-            throw new FormatException($"No device \"{text}\"; write FDD 1-12, LSM 1-4 or HDD 1-8");
+            throw new FormatException($"Nie ma urządzenia „{text}”. Dostępne są FDD 1–12, LSM 1–4 i HDD 1–8.");
         return new Device(instrument, number);
     }
 

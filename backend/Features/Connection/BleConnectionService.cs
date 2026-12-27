@@ -46,7 +46,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
     private readonly Channel<byte> _refreshRequests = Channel.CreateBounded<byte>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private Task? _reconciliation;
-    private Peripheral Current => _peripheral ?? throw new InvalidOperationException("ESP32 is not connected");
+    private Peripheral Current => _peripheral ?? throw new InvalidOperationException("ESP32 nie jest połączony. Kliknij „Połącz” u góry strony.");
 
     public ConnectionDto Snapshot()
     {
@@ -115,7 +115,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
     public async Task ExecuteActionAsync(string? action)
     {
         if (action is not ("connect" or "disconnect" or "ping"))
-            throw new ArgumentException("Unknown action");
+            throw new ArgumentException("Aplikacja nie zna tego polecenia. Odśwież stronę.");
         using var operation = await ReserveAsync(action);
         switch (action)
         {
@@ -202,7 +202,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         {
             adapters = Adapter.GetAdapters();
             if (adapters.Count == 0)
-                throw new InvalidOperationException("No Bluetooth adapter is available");
+                throw new InvalidOperationException("Bluetooth jest niedostępny. Włącz go w ustawieniach komputera i kliknij „Połącz”.");
             foreach (var adapter in adapters)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -241,7 +241,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
                     break;
             }
             if (selected == null)
-                throw new InvalidOperationException("Surrklank ESP32 was not found");
+                throw new InvalidOperationException("Nie znaleziono ESP32. Sprawdź, czy ma zasilanie i jest blisko komputera, a potem kliknij „Połącz”.");
             cancellation.ThrowIfCancellationRequested();
             Change("connecting");
             var current = selected;
@@ -252,7 +252,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
             await current.ConnectAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
             if (!current.IsConnected)
-                throw new InvalidOperationException("BLE connection was not established");
+                throw new InvalidOperationException("ESP32 nie przyjął połączenia. Podejdź z komputerem bliżej ESP32 i kliknij „Połącz”.");
             var information = await ReadInfoAsync(cancellation);
             bool laboratorySupported = information.TryGetProperty("laboratory_version", out var labVersion) && labVersion.GetInt32() == 1;
             // Firmware for three FDD modules reports 12; older images have no field and drive 8.
@@ -279,7 +279,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
             lock (_sync)
             {
                 if (_peripheral != current || _session != thisSession || !current.IsConnected)
-                    throw new InvalidOperationException("BLE disconnected while reading device information");
+                    throw new InvalidOperationException("Połączenie z ESP32 zerwało się w trakcie łączenia. Podejdź z komputerem bliżej ESP32 i kliknij „Połącz”.");
                 _device = information;
                 _deviceState.Read(information);
                 SignalState();
@@ -295,8 +295,14 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
             await DisconnectAsync();
             // DisconnectAsync disposes a selected peripheral once it has been registered.
             selected?.Dispose();
-            Change("error", ex.Message);
-            throw;
+            if (ex is InvalidOperationException or OperationCanceledException)
+            {
+                Change("error", ex.Message);
+                throw;
+            }
+            var failure = NativeFailure("Nie udało się połączyć z ESP32. Sprawdź, czy ma zasilanie i jest blisko komputera, a potem kliknij „Połącz”.", ex);
+            Change("error", failure.Message);
+            throw failure;
         }
         finally { foreach (var adapter in adapters) adapter.Dispose(); }
     }
@@ -309,7 +315,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
             {
                 _subscribed = false;
                 laboratory.Reset();
-                Change("disconnected", "BLE connection lost");
+                Change("disconnected", "Utracono połączenie z ESP32. Aplikacja szuka go ponownie; jeśli to nie pomoże, sprawdź zasilanie ESP32.");
                 SignalState();
             }
         }
@@ -368,9 +374,13 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         {
             int reported = Current.Mtu;
             int capacity = OperatingSystem.IsMacOS() ? Math.Min(495, reported) : 20;
-            return capacity >= 20 ? capacity : throw new InvalidOperationException("Invalid ATT payload capacity");
+            return capacity >= 20 ? capacity : throw new InvalidOperationException("Połączenie Bluetooth nie pozwala wysłać utworu. Kliknij „Rozłącz”, potem „Połącz” i wyślij go ponownie.");
         }
     }
+
+    // The Bluetooth library reports failures in English; the page shows our advice first.
+    private static InvalidOperationException NativeFailure(string advice, Exception ex) =>
+        new($"{advice} Szczegóły: {ex.Message}", ex);
 
     private async Task PingAsync(CancellationToken cancellation = default)
     {
@@ -380,7 +390,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         {
             var reply = await SendCommandAsync("PING " + token, cancellation);
             if (reply != "PONG " + token)
-                throw new InvalidOperationException("Mismatched PONG");
+                throw new InvalidOperationException("ESP32 odpowiedział niezgodnie na ping. Kliknij „Ping” jeszcze raz.");
             lock (_sync)
             {
                 _error = null;
@@ -389,10 +399,12 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         }
         catch (Exception ex)
         {
+            var failure = ex as InvalidOperationException
+                ?? NativeFailure("ESP32 nie odpowiedział na ping. Kliknij „Rozłącz”, potem „Połącz”.", ex);
             lock (_sync)
-                _lastPing = new PingResultDto(false, Error: ex.Message);
+                _lastPing = new PingResultDto(false, Error: failure.Message);
             updates.Publish();
-            throw;
+            throw failure;
         }
         updates.Publish();
     }
@@ -438,7 +450,7 @@ public sealed class BleConnectionService(StateService updates, ILogger<BleConnec
         lock (_sync)
         {
             if (_state != "connected" || _session != session || _peripheral != client || !client.IsConnected)
-                throw new InvalidOperationException("BLE disconnected during laboratory synchronization");
+                throw new InvalidOperationException("Połączenie z ESP32 zerwało się. Połącz się ponownie i sprawdź stan FDD.");
             foreach (var snapshot in snapshots)
                 laboratory.Read(snapshot);
             laboratory.Refreshed();

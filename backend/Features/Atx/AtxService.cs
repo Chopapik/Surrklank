@@ -13,15 +13,20 @@ public sealed class AtxService(IDeviceConnection connection, LaboratoryState lab
         if (!on && laboratory.HasActivity)
             throw new DeviceBusyException("laboratory");
         if (connection.Snapshot().AtxOn is null)
-            throw new InvalidOperationException("ATX state is unavailable; connect compatible firmware first");
+            throw new InvalidOperationException("Stan ATX jest nieznany. Połącz ESP32, a jeśli jest połączony, wgraj aktualne firmware w widoku Serwis.");
         string command = on ? "ATX ON" : "ATX OFF";
         var reply = await operation.SendCommandAsync(command, cancellation);
         // A one-shot read reconciles a missed command-result event without periodic polling.
         connection.SetDevice(await operation.ReadInfoAsync(cancellation));
         if (reply == "ERR PANEL")
-            throw new InvalidOperationException("Remote panel not connected or not responding at ESP32 startup; ATX ON refused");
+            throw new InvalidOperationException("ATX pozostał wyłączony, bo ESP32 nie wykrył panelu przy starcie. Podłącz panel, uruchom ESP32 ponownie i włącz ATX.");
         if (reply != command)
-            throw new InvalidOperationException(reply);
+            throw new InvalidOperationException((reply, on) switch
+            {
+                ("ERR MAINTENANCE", false) => "ESP32 nie wyłączył ATX, bo instrumenty pracują. Zatrzymaj je i spróbuj ponownie.",
+                ("ERR MAINTENANCE", true) => "ESP32 nie włączył ATX, bo jest przygotowany do aktualizacji firmware. Dokończ ją albo uruchom ESP32 ponownie.",
+                _ => DeviceReply.Explain(reply),
+            });
     }
 
     // Caller holds the BLE gate. Older firmware has no ATX control; isolation confirmation
@@ -34,11 +39,11 @@ public sealed class AtxService(IDeviceConnection connection, LaboratoryState lab
         if (!snapshot.Connected || snapshot.AtxOn is null)
             return;
         if (await operation.SendCommandAsync("ATX PREPARE", cancellation) != "ATX OFF")
-            throw new InvalidOperationException("ESP32 did not accept ATX maintenance lock");
+            throw new InvalidOperationException("ESP32 nie pozwolił na aktualizację, bo instrumenty pracują. Zatrzymaj je i spróbuj ponownie.");
         var info = await operation.ReadInfoAsync(cancellation);
         connection.SetDevice(info);
         if (!info.TryGetProperty("atx_on", out var on) || on.ValueKind != JsonValueKind.False)
-            throw new InvalidOperationException("ESP32 did not confirm ATX OFF");
+            throw new InvalidOperationException("ESP32 nie potwierdził wyłączenia ATX. Wyłącz ATX u góry strony i spróbuj ponownie.");
     }
 
 }

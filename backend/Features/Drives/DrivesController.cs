@@ -13,9 +13,9 @@ public sealed class DrivesController(DrivesService drives) : ControllerBase
     [HttpPut("select")]
     public async Task<IActionResult> SetSelectAsync(DriveSelectRequestDto request, CancellationToken cancellation)
     {
-        if (!LocalOrigin.IsAllowed(Request)) return StatusCode(403, new { message = "Local origin required" });
+        if (!LocalOrigin.IsAllowed(Request)) return StatusCode(403, new { message = LocalOrigin.Refused });
         if (request.Device is < 1 or > LaboratoryState.MaxDeviceCount || !DrivesService.Lines.Contains(request.Line))
-            return BadRequest(new { message = "Device must be 1-12 and line DS0, DS1 or DS2" });
+            return BadRequest(new { message = "Wybierz FDD 1–12 i linię DS0, DS1 albo DS2." });
         try
         {
             await drives.SetSelectAsync(request.Device, request.Line, cancellation);

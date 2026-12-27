@@ -25,8 +25,8 @@ export function useConnection() {
     ? 'Połączenie z aplikacją aktywne'
     : socketState === 'offline'
       ? lastKnownState
-        ? 'Brak połączenia z aplikacją — pokazano ostatnio znany stan'
-        : 'Brak połączenia z aplikacją — stan urządzenia nieznany'
+        ? 'Brak połączenia z aplikacją — pokazano ostatnio znany stan. Uruchom ją: python3 run.py'
+        : 'Brak połączenia z aplikacją — stan urządzenia nieznany. Uruchom ją: python3 run.py'
       : lastKnownState
         ? 'Ostatnio znany stan — weryfikacja…'
         : 'Łączenie z aplikacją…';

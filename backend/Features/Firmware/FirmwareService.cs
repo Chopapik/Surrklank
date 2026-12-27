@@ -21,7 +21,7 @@ public sealed class FirmwareService(IDeviceConnection connection, FirmwareUpdate
     public async Task StartAsync(FirmwareRequestDto request, CancellationToken requestCancellation)
     {
         if (!request.IsolatedHardwareConfirmed)
-            throw new ArgumentException("Confirm isolated ESP32: USB only, ATX and register/instrument wiring disconnected");
+            throw new ArgumentException("Zostaw ESP32 podłączone tylko przez USB, odłącz ATX i przewody rejestrów oraz napędów, a potem to potwierdź.");
 
         var operation = await connection.ReserveAsync("firmware_update", requestCancellation);
         try
@@ -30,7 +30,7 @@ public sealed class FirmwareService(IDeviceConnection connection, FirmwareUpdate
                 throw new DeviceBusyException("laboratory");
             var ports = await PortsAsync(requestCancellation);
             if (string.IsNullOrWhiteSpace(request.Port) || !ports.Any(port => port.Port == request.Port))
-                throw new ArgumentException("Select the connected ESP32 CP2102 port explicitly");
+                throw new ArgumentException("Nie wybrano portu ESP32. Podłącz ESP32 kablem USB, odśwież stronę i wybierz port.");
             lock (_sync)
             {
                 job.Begin();
@@ -54,13 +54,15 @@ public sealed class FirmwareService(IDeviceConnection connection, FirmwareUpdate
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            job.Record("cancelled", error: "Operation cancelled; inspect device state before retrying (the flash may be partly written)");
+            job.Record("cancelled", error: "Aktualizację przerwano, a firmware może być zapisane tylko częściowo. Sprawdź stan ESP32, a potem wgraj firmware ponownie.");
             await operation.DisconnectAsync();
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Firmware maintenance failed");
-            job.Record("failed", error: ex.Message);
+            // Own errors already say what to do; library errors are in English.
+            job.Record("failed", error: ex is InvalidOperationException or TimeoutException ? ex.Message
+                : "Aktualizacja firmware nie powiodła się. Sprawdź stan ESP32, a potem spróbuj ponownie. Szczegóły: " + ex.Message);
             await operation.DisconnectAsync();
         }
         finally

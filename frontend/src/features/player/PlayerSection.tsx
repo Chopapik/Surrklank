@@ -120,7 +120,9 @@ export function PlayerSection({ busy }: { busy: boolean }) {
       setPlaying(id);
     } catch (problem) {
       setPlaying(null);
-      setPreviewError(problem instanceof Error ? problem.message : 'Podgląd nie działa w tej przeglądarce');
+      // loadPreview throws plain Error with our text; browser errors have other names and are in English.
+      setPreviewError(problem instanceof Error && problem.name === 'Error' ? problem.message
+        : 'Podgląd nie działa w tej przeglądarce. Otwórz stronę w aktualnym Chrome, Firefoksie albo Safari.');
     }
   };
   const previewButton = (id: string, label: string, build: Build, rowsOf: Rows, text = '▶') => (
@@ -157,7 +159,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
       const { overrides, ignored, otherSong } = importMapping(await file.text(), current);
       // Sending no tracks would delete the saved mapping instead of importing anything.
       if (overrides.length === 0) {
-        setImportError(`Żadna ścieżka z ${file.name} nie pasuje do tego pliku MIDI. Przypisanie zostało bez zmian.`);
+        setImportError(`Żadna ścieżka z ${file.name} nie pasuje do tego pliku MIDI. Przypisanie zostało bez zmian; wczytaj właściwy plik MIDI albo wybierz inny plik przypisania.`);
         return;
       }
       if (!mayDropMapping(current, `Zastąpić ręczne przypisanie utworu ${current.name} plikiem ${file.name}? Tego nie można cofnąć.`)) return;
@@ -166,7 +168,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
         + (ignored > 0 ? `; pominięto ${ignored}, które nie pasują do tego pliku MIDI` : '')
         + (otherSong ? ' (plik był zapisany dla innego utworu)' : '') + '.');
     } catch {
-      setImportError(`${file.name} nie jest plikiem przypisania (JSON z polami song i tracks).`);
+      setImportError(`${file.name} nie jest plikiem przypisania. Wybierz plik .json zapisany przyciskiem „Eksportuj JSON”.`);
     }
   };
 

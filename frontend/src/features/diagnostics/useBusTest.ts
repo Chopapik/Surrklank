@@ -3,12 +3,12 @@ import { readResponse } from '../../shared/http/readResponse';
 import { useConnectionStore } from '../connection/connection.store';
 
 async function setBusTest(enabled: boolean): Promise<void> {
-  const response = await fetch('/api/bus-test', {
+  const response = fetch('/api/bus-test', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ enabled }),
   });
-  await readResponse(response, 'Bus test request failed');
+  await readResponse(response, 'Nie potwierdzono zmiany testu magistrali. Sprawdź jego stan, zanim spróbujesz ponownie.');
 }
 
 // BUS TEST lives in ESP32 and survives an app restart; ESP32 snapshots own the state.

@@ -49,7 +49,7 @@ public sealed class LsmService(IDeviceConnection connection, StateService update
         using var operation = await connection.ReserveAsync("lsm_command", cancellation);
         var reply = await operation.SendCommandAsync(command, cancellation);
         if (reply == "ERR COMMAND")
-            throw new InvalidOperationException("Firmware does not support LSM; upload the current firmware");
+            throw new InvalidOperationException("To firmware nie obsługuje LSM. Wgraj aktualne firmware w widoku Serwis.");
         if (readDrive)
             lock (_sync)
                 _driveSession = -1;
@@ -57,12 +57,12 @@ public sealed class LsmService(IDeviceConnection connection, StateService update
         if (reply != "LSM OK")
             throw new InvalidOperationException(reply switch
             {
-                "ERR LSM BUSY" => "LSM needs ATX ON with PWR_OK and service mode off",
-                "ERR LSM FAULT" => "A chosen slot reports a DRV8833 fault, or its actuator module does not answer",
-                "ERR LSM INVALID" => "Invalid LSM command or value out of range",
-                "ERR LSM ACTIVE" => "Stop every FDD, LSM and HDD before changing the coil drive",
-                "ERR LSM STORAGE" => "The coil drive could not be stored on the ESP32",
-                _ => reply
+                "ERR LSM BUSY" => "LSM wymagają włączonego ATX z PWR_OK i wyłączonego trybu serwisowego. Sprawdź to i spróbuj ponownie.",
+                "ERR LSM FAULT" => "Sterownik DRV8833 zgłasza błąd albo moduł aktuatorów nie odpowiada. Sprawdź stan modułów w widoku Serwis.",
+                "ERR LSM INVALID" => "ESP32 odrzucił wpisane wartości. Popraw je i spróbuj ponownie.",
+                "ERR LSM ACTIVE" => "Sterowanie cewkami zmienisz, gdy nic nie gra. Zatrzymaj FDD, LSM i HDD i spróbuj ponownie.",
+                "ERR LSM STORAGE" => "ESP32 nie zapisał sterowania cewkami. Wybierz je jeszcze raz.",
+                _ => DeviceReply.Explain(reply)
             });
     }
 

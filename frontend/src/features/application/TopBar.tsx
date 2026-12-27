@@ -15,6 +15,8 @@ export function TopBar({ view, controls }: { view: ViewId; controls: ReturnType<
   const song = connected && isSongHolding(device) ? device : null;
   const idleNote = !ready ? socketLabel
     : connected ? 'Nic nie gra.'
+      : connection?.discovery === 'unavailable' && !connection.error
+        ? 'Bluetooth jest niedostępny. Włącz go w ustawieniach komputera i kliknij „Połącz”.'
       : 'Połącz ESP32, żeby sterować instrumentami. Plik MIDI i podgląd działają bez niego.';
 
   return (

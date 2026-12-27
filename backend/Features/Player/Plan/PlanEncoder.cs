@@ -71,9 +71,9 @@ public static class PlanEncoder
         }
 
         if (kept.Count == 0)
-            throw new InvalidOperationException("The plan has no notes to play");
+            throw new InvalidOperationException("Żadna nuta nie ma urządzenia. Przypisz urządzenia do ścieżek, kliknij „Zastosuj przypisanie” i wyślij utwór ponownie.");
         if (kept.Count > MaxNotes)
-            throw new InvalidOperationException($"The plan has {kept.Count} notes; the ESP32 takes at most {MaxNotes}");
+            throw new InvalidOperationException($"Utwór ma {kept.Count} nut, a ESP32 mieści {MaxNotes}. Wyłącz część ścieżek („–”), zastosuj przypisanie i wyślij go ponownie.");
 
         var bytes = new byte[HeaderSize + RecordSize * kept.Count];
         BinaryPrimitives.WriteUInt16LittleEndian(bytes, Format);

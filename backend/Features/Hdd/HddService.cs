@@ -61,18 +61,18 @@ public sealed class HddService(IDeviceConnection connection, StateService update
             if (reply != "HDD OK") break;
         }
         if (reply == "ERR COMMAND")
-            throw new InvalidOperationException("Firmware does not support HDD; upload the current firmware");
+            throw new InvalidOperationException("To firmware nie obsługuje HDD. Wgraj aktualne firmware w widoku Serwis.");
         await RefreshAsync(operation, cancellation);
         if (reply != "HDD OK")
             throw new InvalidOperationException(reply switch
             {
-                "ERR HDD BUS" => "HDD needs ATX ON with PWR_OK and service mode off",
-                "ERR HDD BUSY" => "A chosen HDD is still hitting or resting its coil; wait or stop it first",
-                "ERR HDD FAULT" => "A chosen slot reports a DRV8833 fault, or its actuator module does not answer",
-                "ERR HDD ACTIVE" => "Stop every instrument before changing a coil direction",
-                "ERR HDD STORAGE" => "The ESP32 could not save the coil direction; it is unchanged",
-                "ERR HDD INVALID" => "Invalid HDD command or value out of range",
-                _ => reply
+                "ERR HDD BUS" => "HDD wymagają włączonego ATX z PWR_OK i wyłączonego trybu serwisowego. Sprawdź to i spróbuj ponownie.",
+                "ERR HDD BUSY" => "Wybrany HDD jeszcze uderza albo odpoczywa. Poczekaj chwilę lub go zatrzymaj i spróbuj ponownie.",
+                "ERR HDD FAULT" => "Sterownik DRV8833 zgłasza błąd albo moduł aktuatorów nie odpowiada. Sprawdź stan modułów w widoku Serwis.",
+                "ERR HDD ACTIVE" => "Kierunek cewki zmienisz, gdy nic nie gra. Zatrzymaj FDD, LSM i HDD i spróbuj ponownie.",
+                "ERR HDD STORAGE" => "ESP32 nie zapisał kierunku cewki, więc został poprzedni. Spróbuj ponownie.",
+                "ERR HDD INVALID" => "ESP32 odrzucił wpisane wartości. Popraw je i spróbuj ponownie.",
+                _ => DeviceReply.Explain(reply)
             });
     }
 

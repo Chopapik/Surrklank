@@ -14,7 +14,7 @@ describe('firmware HTTP contracts', () => {
     respond([{ port: '/dev/cu.usbserial-1', name: 'CP2102' }]);
     await expect(listFirmwarePorts()).resolves.toEqual([{ port: '/dev/cu.usbserial-1', name: 'CP2102' }]);
     respond([{ port: 42 }]);
-    await expect(listFirmwarePorts()).rejects.toThrow('Invalid USB port list received');
+    await expect(listFirmwarePorts()).rejects.toThrow('Lista portów USB jest nieczytelna');
   });
 
   it('preserves the busy reason and sends no automatic retry', async () => {
@@ -25,8 +25,13 @@ describe('firmware HTTP contracts', () => {
     }));
   });
 
+  it('says how to start the application when it does not answer', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(listFirmwarePorts()).rejects.toThrow('Brak połączenia z aplikacją. Uruchom ją (python3 run.py)');
+  });
+
   it('rejects an invalid accepted-job body', async () => {
     respond({ busy: true }, 202);
-    await expect(startFirmwareUpload('/dev/cu.usbserial-1')).rejects.toThrow('check the live status before retrying');
+    await expect(startFirmwareUpload('/dev/cu.usbserial-1')).rejects.toThrow('zanim spróbujesz ponownie');
   });
 });

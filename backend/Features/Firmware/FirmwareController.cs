@@ -25,7 +25,7 @@ public sealed class FirmwareController(FirmwareService firmware) : ControllerBas
         if (!LocalOrigin.IsAllowed(Request))
             return StatusCode(403, new
             {
-                detail = "Local origin required"
+                detail = LocalOrigin.Refused
             });
         try
         {

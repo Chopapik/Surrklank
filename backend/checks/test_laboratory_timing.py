@@ -8,7 +8,7 @@ class TimingServiceTests(unittest.TestCase):
     def test_replay_gap_restart_and_reservation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'Check.csproj').write_text(f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup><ItemGroup><Compile Include="{ROOT}/Features/Laboratory/LaboratoryService.cs"/><Compile Include="{ROOT}/Features/Laboratory/DTOs/LaboratoryDto.cs"/></ItemGroup></Project>''')
+            (root / 'Check.csproj').write_text(f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup><ItemGroup><Compile Include="{ROOT}/Features/Laboratory/LaboratoryService.cs"/><Compile Include="{ROOT}/Features/Connection/DeviceReply.cs"/><Compile Include="{ROOT}/Features/Laboratory/DTOs/LaboratoryDto.cs"/></ItemGroup></Project>''')
             (root / 'Program.cs').write_text(r'''using System.Text.Json;
 using Surrklank.Features.Laboratory;
 using Surrklank.Features.Application;

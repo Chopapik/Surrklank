@@ -142,7 +142,7 @@ export const isLaboratoryPlaying = (fdd: LaboratoryMessage, lsm: LsmSnapshot | n
 
 // FDD engine errors (fdd::name in the firmware).
 const fddErrorLabels: Record<string, string> = {
-  track0_missing: 'nie wykryto czujnika TRACK0; sprawdź napęd, jego zasilanie, linię SELECT i okablowanie',
+  track0_missing: 'nie wykryto czujnika TRACK0',
   track0_stuck: 'czujnik TRACK0 nie zwolnił się',
   return_timeout: 'przekroczony limit kroków powrotu do TRACK0',
   timing: 'spóźnione impulsy STEP (zegar nie nadążył)',
@@ -150,6 +150,8 @@ const fddErrorLabels: Record<string, string> = {
   power_lost: 'zanik zasilania',
   prepare_timeout: 'minął czas na przygotowanie (30 s)',
 };
+
+const driveAdvice = 'Sprawdź napęd, jego zasilanie, linię SELECT i okablowanie, a potem kliknij „Graj”.';
 
 // Why the song stopped in error, from PLR INFO; null while there is nothing to report.
 export function describeFault(device: PlayerDevice): string | null {
@@ -160,16 +162,16 @@ export function describeFault(device: PlayerDevice): string | null {
   switch (device.fault) {
     case 'homing':
       return device.fault_device
-        ? `Bazowanie ${drive} przed utworem nie powiodło się${detail}.`
-        : 'Bazowanie napędów FDD przed utworem nie powiodło się (minął czas albo Laboratorium przerwało przygotowanie).';
+        ? `Bazowanie ${drive} przed utworem nie powiodło się${detail}. ${driveAdvice}`
+        : 'Bazowanie napędów FDD przed utworem nie powiodło się (minął czas albo Laboratorium przerwało przygotowanie). Kliknij „Graj” jeszcze raz.';
     case 'hold':
-      return 'Napędy FDD po bazowaniu nie przeszły w tryb utworu.';
+      return 'Napędy FDD po bazowaniu nie przeszły w tryb utworu. Kliknij „Graj” jeszcze raz.';
     case 'drive':
-      return `${drive} zgłosił błąd w trakcie grania${detail}.`;
+      return `${drive} zgłosił błąd w trakcie grania${detail}. ${driveAdvice}`;
     case 'power':
-      return 'Zanik zasilania instrumentów (ATX OFF albo PWR_OK LOW).';
+      return 'Zanik zasilania instrumentów (ATX OFF albo PWR_OK LOW). Włącz ATX, zaczekaj na PWR_OK i kliknij „Graj”.';
     default:
-      return 'Utwór przerwany; to firmware nie podaje przyczyny (wgraj aktualne).';
+      return 'Utwór przerwany; to firmware nie podaje przyczyny. Wgraj aktualne w widoku Serwis.';
   }
 }
 

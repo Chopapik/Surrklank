@@ -102,8 +102,8 @@ public sealed class LaboratoryState(StateService updates)
     }
     public static string? ErrorMessage(int code) => code switch
     {
-        0 => null, 1 => "TRACK0 not confirmed; check drive, power and wiring", 2 => "TRACK0 did not release",
-        3 => "TRACK0 return limit exceeded", 4 => "Step scheduling deadline missed", 5 => "Batch aborted",
-        6 => "Power request off; position unknown", _ => "Preparation lease expired"
+        0 => null, 1 => "nie wykryto czujnika TRACK0; sprawdź napęd, jego zasilanie, linię SELECT i okablowanie", 2 => "czujnik TRACK0 nie zwolnił się; sprawdź napęd i okablowanie",
+        3 => "głowica nie wróciła do TRACK0; sprawdź napęd i okablowanie", 4 => "spóźnione impulsy STEP; uruchom FDD ponownie", 5 => "start przerwany; uruchom FDD ponownie",
+        6 => "ATX wyłączono podczas pracy; włącz go i uruchom FDD ponownie", _ => "minął czas na przygotowanie; uruchom FDD ponownie"
     };
 }

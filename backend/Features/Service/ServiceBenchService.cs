@@ -30,7 +30,7 @@ public sealed class ServiceBenchService(IDeviceConnection connection, Laboratory
     {
         using var operation = await connection.ReserveAsync("service_mode", cancellation);
         if (connection.Snapshot().Service is null)
-            throw new InvalidOperationException("Service mode is unavailable; upload firmware that supports it");
+            throw new InvalidOperationException("Tryb serwisowy jest niedostępny. Połącz ESP32, a jeśli jest połączony, wgraj aktualne firmware.");
         if (enabled && laboratory.HasActivity)
             throw new DeviceBusyException("laboratory");
         var reply = await operation.SendCommandAsync(enabled ? "SVC ON" : "SVC OFF", cancellation);
@@ -81,12 +81,12 @@ public sealed class ServiceBenchService(IDeviceConnection connection, Laboratory
             return;
         throw new InvalidOperationException(reply switch
         {
-            "ERR SVC OFF" => "Service mode is off",
-            "ERR SVC BUS OFF" => "Service mode needs ATX ON with PWR_OK",
-            "ERR SVC BUSY" => "Refused while a drive is active or the bus test runs",
-            "ERR SVC LED TEST" => "Actuator outputs stay asleep while the LED test runs",
-            "ERR SVC INVALID" => "Invalid service command or value out of range",
-            _ => reply
+            "ERR SVC OFF" => "Tryb serwisowy jest wyłączony. Włącz go i spróbuj ponownie.",
+            "ERR SVC BUS OFF" => "Tryb serwisowy wymaga włączonego ATX z PWR_OK. Włącz ATX i spróbuj ponownie.",
+            "ERR SVC BUSY" => "Napęd pracuje albo trwa test magistrali. Zatrzymaj je i spróbuj ponownie.",
+            "ERR SVC LED TEST" => "Wyjścia aktuatorów są uśpione podczas testu LED. Wyłącz test LED i spróbuj ponownie.",
+            "ERR SVC INVALID" => "ESP32 odrzucił wpisane wartości. Popraw je i spróbuj ponownie.",
+            _ => DeviceReply.Explain(reply)
         });
     }
 

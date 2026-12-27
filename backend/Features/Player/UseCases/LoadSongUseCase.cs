@@ -49,7 +49,7 @@ public static class LoadSongUseCase
         int received = JsonSerializer.Deserialize<JsonElement>(reply).GetProperty("received").GetInt32();
         if (received != sent)
             throw new InvalidOperationException(
-                $"The ESP32 received {received} of {sent} song bytes; a write was lost on the way, try again");
+                $"Część utworu zgubiła się po drodze (ESP32 odebrał {received} z {sent} bajtów). Wyślij go ponownie.");
     }
 
     private static void Expect(string reply, string expected)
@@ -60,19 +60,19 @@ public static class LoadSongUseCase
 
     public static InvalidOperationException Refused(string reply) => new(reply switch
     {
-        "ERR COMMAND" => "The firmware has no music player; upload the current firmware",
-        "ERR PLR BUSY" => "A song or a Laboratory instrument is active on the ESP32; stop it first",
-        "ERR PLR MEMORY" => "The ESP32 has no song flash partition for this many notes; flash the current firmware over USB",
-        "ERR PLR STORAGE" => "The ESP32 could not write the song to its flash; try again",
-        "ERR PLR OFFSET" => "A song write was lost on the way; try again",
-        "ERR PLR SIZE" => "The ESP32 received a different number of song bytes than announced; try again",
-        "ERR PLR CHECKSUM" => "The song arrived damaged (CRC mismatch); try again",
-        "ERR PLR FORMAT" => "The firmware does not understand this plan format",
-        "ERR PLR IDLE" => "The ESP32 lost the upload (did it restart?); try again",
-        "ERR PLR BUS" => "Playing needs ATX ON with PWR_OK, no service mode and no Laboratory tone",
-        "ERR PLR STATE" => "The song is not in a state for this command, or an FDD is busy with Laboratory work",
-        "ERR PLR EMPTY" => "No song on the ESP32; send it first",
-        _ when reply.StartsWith("ERR PLR ") => "The ESP32 refused the plan: " + reply[8..].ToLowerInvariant(),
-        _ => reply,
+        "ERR COMMAND" => "To firmware nie ma odtwarzacza. Wgraj aktualne firmware w widoku Serwis.",
+        "ERR PLR BUSY" => "ESP32 gra utwór albo próbę z Laboratorium. Kliknij „Stop wszystko” i wyślij utwór ponownie.",
+        "ERR PLR MEMORY" => "ESP32 nie ma miejsca na ten utwór. Wgraj aktualne firmware w widoku Serwis.",
+        "ERR PLR STORAGE" => "ESP32 nie zapisał utworu w pamięci. Wyślij go ponownie.",
+        "ERR PLR OFFSET" => "Część utworu zgubiła się po drodze. Wyślij go ponownie.",
+        "ERR PLR SIZE" => "ESP32 odebrał niepełny utwór. Wyślij go ponownie.",
+        "ERR PLR CHECKSUM" => "Utwór uszkodził się po drodze. Wyślij go ponownie.",
+        "ERR PLR FORMAT" => "To firmware nie rozumie formatu utworu. Wgraj aktualne firmware w widoku Serwis.",
+        "ERR PLR IDLE" => "ESP32 przerwał odbieranie utworu, być może przez restart. Wyślij go ponownie.",
+        "ERR PLR BUS" => "Utwór wymaga włączonego ATX z PWR_OK, wyłączonego trybu serwisowego i zatrzymanego Laboratorium. Sprawdź to i kliknij „Graj”.",
+        "ERR PLR STATE" => "Tego polecenia nie można teraz wykonać. Sprawdź stan utworu i czy FDD nie pracują w Laboratorium.",
+        "ERR PLR EMPTY" => "Na ESP32 nie ma utworu. Kliknij „Wyślij do ESP32”.",
+        _ when reply.StartsWith("ERR PLR ") => $"ESP32 odrzucił utwór (kod {reply[8..]}). Wczytaj plik MIDI ponownie i wyślij utwór; jeśli to nie pomoże, wgraj aktualne firmware.",
+        _ => DeviceReply.Explain(reply),
     });
 }

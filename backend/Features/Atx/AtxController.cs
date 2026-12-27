@@ -15,12 +15,12 @@ public sealed class AtxController(AtxService atx) : ControllerBase
         if (!LocalOrigin.IsAllowed(Request))
             return StatusCode(403, new
             {
-                detail = "Local origin required"
+                detail = LocalOrigin.Refused
             });
         if (request.State is not ("on" or "off"))
             return BadRequest(new
             {
-                detail = "State must be on or off"
+                detail = "Stan ATX to on albo off."
             });
         try
         {

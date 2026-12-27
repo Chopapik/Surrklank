@@ -47,7 +47,7 @@ public sealed class FirmwareUpdateUseCase(IDeviceConnection connection,
     {
         var info = await operation.ReadInfoAsync(token);
         if (info.GetProperty("identity").GetString() != identity)
-            throw new InvalidOperationException("Running firmware identity does not match the built image");
+            throw new InvalidOperationException("Na ESP32 działa inne firmware niż właśnie skompilowane. Uruchom ESP32 ponownie i wgraj firmware jeszcze raz.");
         await operation.PingAsync(token);
         connection.SetDevice(info);
         return info;

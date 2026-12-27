@@ -12,11 +12,11 @@ public sealed class PlayLaboratoryBatchUseCase(IDeviceConnection connection, Lab
     {
         int drives = state.DeviceCount;
         if (request.Devices == null || request.Devices.Count < 1 || request.Devices.Count > drives)
-            throw new ArgumentException($"Provide 1 to {drives} distinct FDD devices");
+            throw new ArgumentException($"Zaznacz od 1 do {drives} napędów FDD.");
         if (request.Devices.Any(d => d == null || d.DeviceType != "fdd" || d.Device < 1 || d.Device > drives || !double.IsFinite(d.FrequencyHz) || d.FrequencyHz is < 1 or > 300 || d.DurationMs is < 1 or > 60000))
-            throw new ArgumentException($"FDD limits: device 1–{drives}, frequency 1–300 Hz, duration 1–60000 ms");
+            throw new ArgumentException($"Wybierz FDD 1–{drives} i wpisz 1–300 Hz oraz 1–60000 ms.");
         if (request.Devices.Select(d => d.Device).Distinct().Count() != request.Devices.Count)
-            throw new ArgumentException("A device must appear only once in a batch");
+            throw new ArgumentException("Ten sam FDD jest wybrany dwa razy. Zostaw go raz.");
         if (!await _preparation.WaitAsync(0, cancellationToken)) throw new DeviceBusyException("laboratory_preparation");
         uint batch = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
         bool began = false, commitAttempted = false;
@@ -26,7 +26,7 @@ public sealed class PlayLaboratoryBatchUseCase(IDeviceConnection connection, Lab
             using (var operation = await connection.ReserveAsync("laboratory_prepare", cancellationToken))
             {
                 LaboratoryService.RequireReady(connection, state);
-                if (connection.Snapshot().AtxOn != true) throw new InvalidOperationException("ATX output must be ON before starting Laboratory");
+                if (connection.Snapshot().AtxOn != true) throw new InvalidOperationException("ATX jest wyłączony. Włącz go u góry strony i uruchom FDD ponownie.");
                 if (request.Devices.Any(d => LaboratoryState.IsActive(state.Snapshot().Devices[d.Device - 1].State)))
                     throw new DeviceBusyException("laboratory_device");
                 state.SetPreparing(true);
@@ -48,12 +48,12 @@ public sealed class PlayLaboratoryBatchUseCase(IDeviceConnection connection, Lab
                 using var refresh = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 using var operation = await connection.ReserveAsync("laboratory_refresh", refresh.Token);
                 await operation.RefreshLaboratoryAsync(refresh.Token);
-                if (!Ready(batch, request)) throw new InvalidOperationException("Laboratory preparation timed out; TRACK0 readiness was not confirmed");
+                if (!Ready(batch, request)) throw new InvalidOperationException("FDD nie przygotowały się na czas. Sprawdź kolumnę Stan przy każdym FDD i spróbuj ponownie.");
             }
             using (var operation = await connection.ReserveAsync("laboratory_start", cancellationToken))
             {
                 LaboratoryService.RequireReady(connection, state);
-                if (!Ready(batch, request)) throw new InvalidOperationException("Batch is no longer ready");
+                if (!Ready(batch, request)) throw new InvalidOperationException("FDD nie są już gotowe do startu. Uruchom je ponownie.");
                 commitAttempted = true;
                 await LaboratoryService.SendAsync(operation, $"LAB COMMIT {batch}", cancellationToken);
                 await operation.RefreshLaboratoryAsync(cancellationToken);
@@ -65,7 +65,7 @@ public sealed class PlayLaboratoryBatchUseCase(IDeviceConnection connection, Lab
             if (commitAttempted && ex is not LaboratoryCommandRejectedException)
             {
                 state.MarkUncertain();
-                throw new LaboratoryOutcomeUnknownException("Batch start outcome is unknown; inspect live state before retrying", ex);
+                throw new LaboratoryOutcomeUnknownException("ESP32 nie potwierdził startu.", ex);
             }
             if (began)
             {
@@ -90,11 +90,11 @@ public sealed class PlayLaboratoryBatchUseCase(IDeviceConnection connection, Lab
     private bool Ready(uint batch, LaboratoryPlayRequestDto request)
     {
         var snapshot = state.Snapshot();
-        if (!snapshot.Available) throw new InvalidOperationException("Laboratory state unavailable; reconnect before retrying");
+        if (!snapshot.Available) throw new InvalidOperationException("Stan FDD jest nieznany. Kliknij „Rozłącz”, potem „Połącz” i spróbuj ponownie.");
         var devices = request.Devices.Select(d => snapshot.Devices[d.Device - 1]).ToArray();
         var failed = devices.OrderBy(d => d.ErrorCode == 5).FirstOrDefault(d => d.Batch == batch && d.ErrorCode != 0);
-        if (failed != null) throw new InvalidOperationException($"FDD {failed.Device}: {failed.Message}");
-        if (devices.Any(d => d.Batch == batch && d.State is "parking" or "parked")) throw new InvalidOperationException("Batch was stopped during preparation");
+        if (failed != null) throw new InvalidOperationException($"FDD {failed.Device}: {failed.Message}.");
+        if (devices.Any(d => d.Batch == batch && d.State is "parking" or "parked")) throw new InvalidOperationException("Przygotowanie FDD zostało zatrzymane. Uruchom je ponownie.");
         return devices.All(d => d.Batch == batch && d.State == "ready");
     }
 }

@@ -18,7 +18,7 @@ public static class MidiSongReader
         }
         catch (MidiException ex)
         {
-            throw new InvalidDataException("Not a readable MIDI file: " + ex.Message, ex);
+            throw new InvalidDataException("Tego pliku nie da się odczytać jako MIDI. Wybierz inny plik .mid albo zapisz go ponownie w programie muzycznym.", ex);
         }
 
         TempoMap tempo = file.GetTempoMap();

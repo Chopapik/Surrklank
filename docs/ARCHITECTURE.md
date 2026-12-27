@@ -141,7 +141,12 @@ Request cancellation also attempts abort with an independent cleanup budget.
 cancels its whole pending batch; unrelated playing batches continue. Accepted
 play/stop requests return 202. Application validation uses 400 and conflicts
 use 409, with `message` and an operation reason when available. Framework
-model-binding errors retain ASP.NET ProblemDetails. An unconfirmed command
+model-binding errors retain ASP.NET ProblemDetails. Backend messages that the page
+can show are Polish and end with the next step, because the page prints `message` or
+`detail` as it is; ESP32 `ERR` replies are translated in the feature that sends the
+command, the rest by `DeviceReply`. The text is not a contract: clients use the
+status code and `operation`. Errors of the timing routes, which the page does not
+use, stay English. An unconfirmed command
 outcome uses 503; a lost COMMIT reply is never automatically retried.
 
 ATX OFF and firmware maintenance reject active/preparing Laboratory work.

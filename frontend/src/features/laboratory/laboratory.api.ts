@@ -2,13 +2,13 @@ import { readResponse } from '../../shared/http/readResponse';
 import type { LaboratoryDeviceRequest } from './laboratory.types';
 
 export async function playLaboratory(devices: LaboratoryDeviceRequest[]): Promise<void> {
-  await readResponse(await fetch('/api/laboratory/play', {
+  await readResponse(fetch('/api/laboratory/play', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ devices }),
-  }), 'Nie potwierdzono uruchomienia paczki. Sprawdź aktualny stan przed ponowieniem.');
+  }), 'Nie potwierdzono uruchomienia FDD. Sprawdź wpisane wartości i stan FDD, zanim spróbujesz ponownie.');
 }
 export async function stopLaboratory(device?: number): Promise<void> {
-  await readResponse(await fetch(device === undefined ? '/api/laboratory/stop/all' : '/api/laboratory/stop', {
+  await readResponse(fetch(device === undefined ? '/api/laboratory/stop/all' : '/api/laboratory/stop', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     ...(device === undefined ? {} : { body: JSON.stringify({ device_type: 'fdd', device }) }),
-  }), 'Nie potwierdzono zatrzymania. Sprawdź stan urządzeń.');
+  }), 'Nie potwierdzono zatrzymania FDD. Sprawdź ich stan i w razie potrzeby naciśnij STOP na panelu.');
 }

@@ -15,10 +15,10 @@ public sealed class DrivesService(IDeviceConnection connection, LaboratoryState 
             throw new DeviceBusyException("laboratory");
         var lines = connection.Snapshot().SelectLines;
         if (lines is null)
-            throw new InvalidOperationException("Select lines are unavailable; connect compatible firmware first");
+            throw new InvalidOperationException("Linie SELECT są nieznane. Połącz ESP32, a jeśli jest połączony, wgraj aktualne firmware w widoku Serwis.");
         // The firmware reports one select line per drive it drives.
         if (device > lines.Count)
-            throw new InvalidOperationException($"The connected firmware drives FDD 1-{lines.Count}");
+            throw new InvalidOperationException($"To firmware obsługuje FDD 1–{lines.Count}. Wybierz jeden z nich albo wgraj aktualne firmware.");
         string command = $"FDD SELECT {device} {line}";
         var reply = await operation.SendCommandAsync(command, cancellation);
         connection.SetDevice(await operation.ReadInfoAsync(cancellation));
@@ -26,6 +26,7 @@ public sealed class DrivesService(IDeviceConnection connection, LaboratoryState 
             throw new DeviceBusyException("laboratory");
         if (reply != command)
             throw new InvalidOperationException(reply == "ERR FDD STORAGE"
-                ? "ESP32 could not store the select line" : reply);
+                ? "ESP32 nie zapisał linii SELECT. Wybierz ją jeszcze raz."
+                : DeviceReply.Explain(reply));
     }
 }

@@ -575,7 +575,7 @@ describe('Surrklank interface', () => {
     // A drive without TRACK0 stops the song while homing; the page says which and why.
     act(() => socket.receive(connected, idleFirmware, null, null, null,
       { ...device, state: 'error', fault: 'homing', fault_device: 5, fault_error: 'track0_missing' }));
-    expect(screen.getByText(/Utwór przerwany\. Bazowanie FDD 5 przed utworem nie powiodło się: nie wykryto czujnika TRACK0/)
+    expect(screen.getByText(/Utwór przerwany\. Bazowanie FDD 5 przed utworem nie powiodło się: nie wykryto czujnika TRACK0\. Sprawdź napęd/)
       .getAttribute('role')).toBe('alert');
     expect(button('Graj').disabled).toBe(false); // the firmware starts again from error, without a new upload
   });

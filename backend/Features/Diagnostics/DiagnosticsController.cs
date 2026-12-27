@@ -11,7 +11,7 @@ public sealed class DiagnosticsController(DiagnosticsService diagnostics) : Cont
     [HttpPost("/api/bus-test")]
     public async Task<IActionResult> SetBusTestAsync(BusTestRequestDto request, CancellationToken cancellation)
     {
-        if (!LocalOrigin.IsAllowed(Request)) return StatusCode(403, new { message = "Local origin required" });
+        if (!LocalOrigin.IsAllowed(Request)) return StatusCode(403, new { message = LocalOrigin.Refused });
         try
         {
             await diagnostics.SetBusTestAsync(request.Enabled, cancellation);

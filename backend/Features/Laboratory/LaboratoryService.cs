@@ -63,7 +63,7 @@ public sealed class LaboratoryService(IDeviceConnection connection, LaboratorySt
     public async Task StopAsync(LaboratoryStopRequestDto? request, CancellationToken cancellationToken)
     {
         if (request != null && (request.DeviceType != "fdd" || request.Device < 1 || request.Device > state.DeviceCount))
-            throw new ArgumentException($"Select an FDD numbered 1 through {state.DeviceCount}");
+            throw new ArgumentException($"Wybierz FDD 1–{state.DeviceCount}.");
         using var operation = await connection.ReserveAsync("laboratory_stop", cancellationToken);
         RequireReady(connection, state);
         try
@@ -75,19 +75,22 @@ public sealed class LaboratoryService(IDeviceConnection connection, LaboratorySt
         catch (Exception ex)
         {
             state.MarkUncertain();
-            throw new LaboratoryOutcomeUnknownException("Stop outcome is unknown; inspect live state before retrying", ex);
+            throw new LaboratoryOutcomeUnknownException("ESP32 nie odpowiedział na Stop.", ex);
         }
     }
     internal static void RequireReady(IDeviceConnection connection, LaboratoryState state)
     {
         var snapshot = connection.Snapshot();
         if (!snapshot.Connected || !snapshot.Subscribed || !state.Snapshot().Supported)
-            throw new InvalidOperationException("Connect firmware supporting Laboratory v1 first");
+            throw new InvalidOperationException("Laboratorium jest niedostępne. Połącz ESP32, a jeśli jest połączony, wgraj aktualne firmware.");
     }
     internal static async Task SendAsync(IDeviceOperation operation, string command, CancellationToken token)
     {
         var reply = await operation.SendCommandAsync(command, token);
-        if (reply != "LAB OK") throw new LaboratoryCommandRejectedException(reply);
+        if (reply != "LAB OK") throw new LaboratoryCommandRejectedException(
+            reply == "ERR LAB BUSY OR INVALID"
+                ? "ESP32 odrzucił polecenie dla FDD. Sprawdź, czy ATX jest włączony, tryb serwisowy wyłączony i czy nie gra utwór, a potem spróbuj ponownie."
+                : DeviceReply.Explain(reply));
     }
 
 }
