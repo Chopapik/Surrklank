@@ -45,12 +45,12 @@ export function PartPicker({ label, drums, devices, ownOthers, usedBy, onChange 
 
   return (
     <div ref={box} className="relative inline-block align-middle">
-      <button className={compactStyle + ' w-[84px] text-left whitespace-nowrap overflow-hidden text-ellipsis'}
-        aria-label={label} aria-haspopup="true" aria-expanded={open} title={`${label}: ${shown}`}
+      <button className={compactStyle + ' w-[92px] text-left whitespace-nowrap overflow-hidden text-ellipsis'}
+        data-instrument={devices[0]?.split(' ')[0]} aria-label={label} aria-haspopup="true" aria-expanded={open} title={`${label}: ${shown}`}
         onClick={() => setOpen(!open)}>{shown} ▾</button>
       {open && (
         <div role="group" aria-label={label}
-          className="absolute z-10 left-0 top-full w-[240px] max-h-[320px] overflow-y-auto overflow-x-hidden p-[6px] text-black bg-white [border:2px_outset_#fff]">
+          className="absolute z-10 left-0 top-full w-[240px] max-h-[320px] overflow-y-auto overflow-x-hidden p-[6px] popup">
           <button className={controlStyle} onClick={() => { onChange([]); setOpen(false); }}>– (brak)</button>
           {groups.map((group) => (
             <fieldset key={group.instrument} className="border-0 p-0 m-0">

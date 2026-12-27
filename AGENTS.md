@@ -2,7 +2,12 @@
 
 - Conversation is Polish. Documentation, filenames and commits are English.
 - Surrklank is the whole system; use `surrklank` for new technical names.
-- Keep the simple black-and-white Web 1.0 interface and `docs/WIRING.md`.
+- Keep the raw late 1990s web look (flat colors, square corners, hard bevels,
+  ruled tables) in the colors of the boards, because the interface should look
+  like the electronics it controls. Tell controls apart by size and color, not
+  by gradients, shadows or rounding; no terminal look, no modern flat design.
+  Colors and button kinds live in `frontend/src/styles.css`.
+- Keep `docs/WIRING.md`.
 - Preserve API routes, WebSocket messages, BLE UUIDs, `EM-MIDI-IDF` and other
   persistent identifiers unless a compatible migration is explicitly planned.
 - Keep backend code grouped under `Features/<feature>` with thin controllers,

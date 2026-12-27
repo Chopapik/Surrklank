@@ -1,19 +1,204 @@
-/* Preserve browser defaults used by the original Web 1.0 page. */
+/* A raw page in the manner of the late 1990s web: flat colors, square corners, hard bevels and
+   ruled tables, with no gradients, shadows or rounding. Size and color still tell controls apart.
+   Colors come from the Surrklank boards: olive solder mask, gold pads, white print, black headers.
+   No Tailwind preflight, so plain HTML keeps the browser defaults. */
 @layer theme, base, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 
-/* Anchors and focused controls must not hide under the sticky top bar. */
-html { scroll-padding-top: 160px; }
-
-body {
-  font: 16px Arial, sans-serif;
-  max-width: 760px;
-  margin: 0 auto 35px;
-  padding: 0 20px;
-  color: #fff;
-  background: #000;
+:root {
+  color-scheme: light;
+  --mask: #4a5428;
+  --gold: #f0c24b;
+  --plastic: #d4d2c6;
+  --line: #8b897c;
+  --ink: #000;
+  /* One color per instrument family, in the Laboratory and in the player's device table. */
+  --fdd: #1f5288;
+  --fdd-light: #b9d3ec;
+  --lsm: #855400;
+  --lsm-light: #f3d38a;
+  --hdd: #5f3685;
+  --hdd-light: #d8c2ea;
+  /* The header and the page content share one centered column. */
+  --column: max(16px, calc(50% - 450px));
 }
 
-/* The top bar already draws a line above the first section of a view. */
-main > section:first-child { border-top: 0; margin-top: 0; }
+@layer base {
+  /* Anchors and focused controls must not hide under the sticky top bar. */
+  html { scroll-padding-top: 170px; }
+
+  body {
+    margin: 0;
+    font: 15px/1.4 Arial, Helvetica, sans-serif;
+    color: var(--ink);
+    background: #000;
+  }
+
+  a { color: #0000c8; }
+  small { font-size: 12px; color: #3a3a32; }
+  p { margin: 10px 0; }
+  h3 {
+    font-size: 17px;
+    margin: 22px 0 8px;
+    border-bottom: 2px solid #000;
+  }
+
+  table { border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 4px 8px; border: 1px solid var(--line); }
+  thead th { font-size: 13px; background: #b5b3a4; white-space: nowrap; }
+
+  input[type='checkbox'], input[type='range'], progress { accent-color: #3f6d10; }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 1px; }
+
+  summary { cursor: pointer; color: #0000c8; text-decoration: underline; padding: 3px 0; }
+  pre {
+    margin: 8px 0;
+    font-size: 12px;
+    background: #fff;
+    border: 1px solid #000;
+    padding: 8px;
+  }
+  pre:empty { display: none; }
+
+  [role='alert'] {
+    color: #000;
+    background: #ffd84a;
+    border: 2px solid #b00;
+    padding: 6px 10px;
+  }
+
+  main { padding: 18px var(--column) 40px; }
+  main > p { color: #fff; }
+  main > p a { color: var(--gold); }
+}
+
+@layer components {
+  /* A raised edge: light on the top and left, dark on the bottom and right. */
+  .panel, .control, .popup, .tabs a {
+    --light: #fff;
+    --dark: #5d5b50;
+    border: 2px solid;
+    border-color: var(--light) var(--dark) var(--dark) var(--light);
+  }
+
+  .panel {
+    background: var(--plastic);
+    padding: 0 14px 12px;
+    margin: 0 0 18px;
+    /* On a narrow screen the panel grows with its table, or dark text lands on the dark page. */
+    min-width: min-content;
+  }
+  .panel > h2 {
+    margin: 0 -14px 12px;
+    padding: 5px 14px;
+    font-size: 20px;
+    color: #fff;
+    background: var(--mask);
+  }
+  .panel.fdd > h2 { background: var(--fdd); }
+  .panel.lsm > h2 { background: var(--lsm); }
+  .panel.hdd > h2 { background: var(--hdd); }
+
+  /* Fields are sunk into the page, buttons stand out of it. */
+  .control {
+    font: 14px/1.25 Arial, Helvetica, sans-serif;
+    margin: 4px 6px 4px 0;
+    padding: 4px 6px;
+    color: #000;
+    background: #fff;
+    border-color: var(--dark) var(--light) var(--light) var(--dark);
+  }
+  .control:disabled { color: #5f5d54; background: #c6c4b7; }
+
+  button.control {
+    padding: 5px 12px;
+    cursor: pointer;
+    background: #e2e0d6;
+    border-color: var(--light) var(--dark) var(--dark) var(--light);
+  }
+  button.control:enabled:hover { background: #f4f3ec; }
+  button.control:enabled:active,
+  button.control[aria-pressed='true'] {
+    border-color: var(--dark) var(--light) var(--light) var(--dark);
+  }
+  button.control[aria-pressed='true'] { font-weight: bold; background: #b5b3a4; }
+  button.control:disabled { cursor: default; background: #c6c4b7; }
+
+  button.primary:enabled {
+    --light: #9cc566;
+    --dark: #1c3303;
+    font-weight: bold;
+    color: #fff;
+    background: #3f6d10;
+  }
+  button.primary:enabled:hover { background: #4c8016; }
+  button.stop:enabled { font-weight: bold; color: #a80000; }
+  button.large { font-size: 22px; padding: 8px 32px; border-width: 3px; }
+
+  /* Always in the same corner and the only solid red button, so it is found without reading. */
+  button.stop-all { font-size: 18px; padding: 8px 18px; margin-right: 0; border-width: 3px; }
+  button.stop-all:enabled {
+    --light: #ff8f7d;
+    --dark: #4d0000;
+    color: #fff;
+    background: #c00000;
+  }
+  button.stop-all:enabled:hover { background: #d81414; }
+
+  button.compact { font-size: 13px; padding: 4px 6px; margin: 2px 2px 2px 0; }
+  button.compact[data-instrument='FDD'] { background: var(--fdd-light); }
+  button.compact[data-instrument='LSM'] { background: var(--lsm-light); }
+  button.compact[data-instrument='HDD'] { background: var(--hdd-light); }
+
+  .popup { background: var(--plastic); }
+
+  .topbar {
+    padding: 10px var(--column) 0;
+    color: #fff;
+    background: var(--mask);
+    border-bottom: 3px solid var(--plastic);
+  }
+  .topbar h1 { font-size: 30px; }
+  .topbar [role='alert'] { margin: 6px 0; }
+
+  /* The status line looks like the small display on the remote panel. */
+  .display {
+    color: #fff;
+    background: #000;
+    border: 2px solid;
+    border-color: #20260f #8d9a62 #8d9a62 #20260f;
+    padding: 5px 10px;
+  }
+
+  .led {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 6px;
+    border-radius: 50%;
+    border: 1px solid #000;
+    background: #6d6d62;
+  }
+  .led[data-light='on'] { background: #6cff2e; }
+  .led[data-light='fault'] { background: #ff3b20; }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 10px; }
+  .tabs a {
+    --light: #8d9a62;
+    --dark: #20260f;
+    font-size: 16px;
+    font-weight: bold;
+    padding: 5px 16px;
+    color: #fff;
+    background: #353d1b;
+    border-bottom: 0;
+  }
+  .tabs a:hover { background: #5d6935; }
+  .tabs a[aria-current='page'] {
+    --light: #fff;
+    color: #000;
+    background: var(--plastic);
+    text-decoration: none;
+  }
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { NoteRow } from './player.types';
 
-// Bright colors that stay visible on the black page; row N always gets color N.
+// Bright colors that stay visible on the dark map; row N always gets color N.
 export const rowColors = ['#ff3b3b', '#ffd23b', '#3bd65a', '#3bc8ff', '#ff5bf0', '#ff9a3b', '#9a8bff', '#ffffff'];
 
 // Fixed height, so the page does not jump when a map appears or rows change.
@@ -40,7 +40,7 @@ export function NoteMap({ rows, lengthS, onSeek }: NoteMapProps) {
   }, [rows, lengthS]);
 
   return (
-    <canvas ref={canvas} width={widthPx} height={heightPx} className="block w-full h-[96px] cursor-pointer"
+    <canvas ref={canvas} width={widthPx} height={heightPx} className="display block box-border w-full h-[96px] p-0 cursor-pointer"
       aria-label="Mapa nut podglądu"
       onClick={(event) => {
         const box = event.currentTarget.getBoundingClientRect();

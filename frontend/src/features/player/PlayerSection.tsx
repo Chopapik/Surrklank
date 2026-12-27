@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { compactStyle, controlStyle, sectionStyle } from '../../shared/ui/styles';
+import { compactStyle, controlStyle, playStyle, primaryStyle, sectionStyle, stopStyle } from '../../shared/ui/styles';
 import { useConnectionStore } from '../connection/connection.store';
 import { useHddStore } from '../hdd/hdd.store';
 import { useLaboratoryStore } from '../laboratory/laboratory.store';
@@ -187,7 +187,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   return (
     <>
       <section className={sectionStyle}>
-        <h2 className="text-[20px]">Utwór</h2>
+        <h2>Utwór</h2>
         <label>Plik MIDI <input className={controlStyle} aria-label="Plik MIDI" type="file" accept=".mid,.midi,audio/midi"
           disabled={load.isPending}
           onChange={(event) => { const file = event.target.files?.[0]; if (file) load.mutate(file); }} /></label>
@@ -197,7 +197,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
       </section>
 
       <section className={sectionStyle}>
-        <h2 className="text-[20px]">Graj na instrumentach</h2>
+        <h2>Graj na instrumentach</h2>
         {!live ? <p>Połącz ESP32 z firmware odtwarzacza, żeby wysłać i zagrać utwór.</p> : (
           <p>{uploaded ? `${uploaded.name} · ${arrangerLabel(uploaded.arranger)} · ${uploaded.notes} nut` : 'Utwór bez opisu'}
             {' · '}stan: {playerStateLabels[state]}
@@ -219,16 +219,16 @@ export function PlayerSection({ busy }: { busy: boolean }) {
         {live && laboratoryPlaying && !holding && (
           <p>Laboratorium gra: zatrzymaj FDD, LSM i HDD przed wysłaniem utworu, bo zapis do pamięci ESP32 przerywa granie.</p>
         )}
-        <button className={controlStyle} disabled={can(song !== null && !changed && !remap.isPending && !holding && !laboratoryPlaying)} onClick={() => run('upload')}>
+        <button className={primaryStyle} disabled={can(song !== null && !changed && !remap.isPending && !holding && !laboratoryPlaying)} onClick={() => run('upload')}>
           Wyślij do ESP32
         </button>{' '}
-        <button className={controlStyle}
+        <button className={playStyle}
           disabled={can(state === 'loaded' || state === 'done' || state === 'error' || state === 'paused')}
           onClick={() => run('play')}>{state === 'paused' ? 'Wznów' : 'Graj'}</button>{' '}
         <button className={controlStyle} disabled={can(state === 'playing')} onClick={() => run('pause')}>Pauza</button>{' '}
         <button className={controlStyle} disabled={can(state === 'playing' || state === 'paused')}
           onClick={() => run('restart')}>Od początku</button>{' '}
-        <button className={controlStyle} disabled={!live || !holding || command.isPending} onClick={() => run('stop')}>
+        <button className={stopStyle} disabled={!live || !holding || command.isPending} onClick={() => run('stop')}>
           Stop
         </button>
         {command.error && <p role="alert">{command.error.message}</p>}
@@ -236,7 +236,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
 
       {song && (
         <section className={sectionStyle}>
-          <h2 className="text-[20px]">Posłuchaj w przeglądarce</h2>
+          <h2>Posłuchaj w przeglądarce</h2>
           {previewButton('song', 'Podgląd oryginału', (notes) => songPreview(notes, song),
             (notes) => songRows(notes, song), '▶ Oryginał')}
           {previewButton('plan', 'Podgląd planu', planPreview, planRows, '▶ Tak zagrają urządzenia')}
@@ -250,7 +250,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
             <ul className="h-[96px] overflow-y-auto text-[12px] list-none p-0 m-0" aria-label="Legenda mapy nut">
               {rows.map((row, index) => (
                 <li key={index} className="whitespace-nowrap overflow-hidden text-ellipsis">
-                  <span className="inline-block w-[10px] h-[10px] mr-[6px]"
+                  <span className="inline-block w-[10px] h-[10px] mr-[6px] [border:1px_solid_#55574b]"
                     style={{ background: rowColors[index % rowColors.length] }} />{row.label}
                 </li>
               ))}
@@ -271,7 +271,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
 
       {song && (
         <section className={sectionStyle}>
-          <h2 className="text-[20px]">Które urządzenie gra którą ścieżkę</h2>
+          <h2>Które urządzenie gra którą ścieżkę</h2>
           <p>Nuta 1 to najwyższa nuta akordu, Nuta 2 następna niższa.</p>
           <table className="w-full text-left">
             <thead><tr>
@@ -318,7 +318,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
               );
             })}</tbody>
           </table>
-          <button className={controlStyle} disabled={remap.isPending || !changed}
+          <button className={primaryStyle} disabled={remap.isPending || !changed}
             onClick={() => remap.mutate(frozen(song))}>
             Zastosuj przypisanie
           </button>

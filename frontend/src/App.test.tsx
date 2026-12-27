@@ -630,7 +630,7 @@ describe('Surrklank interface', () => {
     });
     expect(visible('heading', 'Utwór')).toBeTruthy();
     expect(visible('heading', 'FDD')).toBeNull();
-    expect(visible('link', '» Granie')?.getAttribute('aria-current')).toBe('page');
+    expect(visible('link', 'Granie')?.getAttribute('aria-current')).toBe('page');
     open('laboratorium');
     fireEvent.change(screen.getByLabelText('Hz FDD 1'), { target: { value: '110' } });
     expect(visible('heading', 'Utwór')).toBeNull();

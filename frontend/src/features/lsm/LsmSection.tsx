@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { controlStyle, sectionStyle } from '../../shared/ui/styles';
+import { compactStyle, controlStyle, primaryStyle, sectionStyle, stopStyle } from '../../shared/ui/styles';
 import { useConnectionStore } from '../connection/connection.store';
 import { playLsm, stopLsm } from './lsm.api';
 import { useLsmStore } from './lsm.store';
@@ -23,8 +23,8 @@ export function LsmSection({ busy }: { busy: boolean }) {
   const service = connection?.service === true;
 
   return (
-    <section id="lsm" className={sectionStyle}>
-      <h2 className="text-[20px]">LSM</h2>
+    <section id="lsm" className={sectionStyle + ' lsm'}>
+      <h2>LSM</h2>
       <p>Silniki krokowe z napędów optycznych bez karetki i krańcówki, LSM 1–4 = moduł aktuatorów 3, gniazda M1–M4.
         1–300 Hz · 1–60000 ms · wał kręci się w jedną stronę przez cały czas tonu, potem sterownik zasypia.
         Jedna częstotliwość dla zaznaczonych; startują razem, niezależnie od FDD.
@@ -40,11 +40,11 @@ export function LsmSection({ busy }: { busy: boolean }) {
             <td>{describeMotor(snapshot?.lsm[motor - 1])}</td>
             <td>
               {/* One motor alone, so motors can start at different moments with the Hz and time below. */}
-              <button className={controlStyle} disabled={!live || busy || service || !settingsValid || command.isPending}
+              <button className={compactStyle} disabled={!live || busy || service || !settingsValid || command.isPending}
                 onClick={() => command.mutate(() => playLsm({ motors: [motor], frequencyHz: frequency, durationMs: duration }))}>
                 Start LSM {motor}
               </button>{' '}
-              <button className={controlStyle} disabled={!live || busy}
+              <button className={compactStyle + ' stop'} disabled={!live || busy}
                 onClick={() => command.mutate(() => stopLsm(motor))}>Stop LSM {motor}</button>
             </td>
           </tr>
@@ -55,11 +55,11 @@ export function LsmSection({ busy }: { busy: boolean }) {
       <label>Czas [ms] <input className={controlStyle + ' w-[110px]'} aria-label="Czas LSM" type="number" min="1"
         max="60000" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></label>
       <div>
-        <button className={controlStyle} disabled={!live || busy || service || !valid || command.isPending}
+        <button className={primaryStyle} disabled={!live || busy || service || !valid || command.isPending}
           onClick={() => command.mutate(() => playLsm({ motors: selected, frequencyHz: frequency, durationMs: duration }))}>
           Uruchom zaznaczone LSM
         </button>
-        <button className={controlStyle} disabled={!live || busy} onClick={() => command.mutate(() => stopLsm())}>
+        <button className={stopStyle} disabled={!live || busy} onClick={() => command.mutate(() => stopLsm())}>
           Stop wszystkie LSM
         </button>
       </div>

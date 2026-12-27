@@ -1,11 +1,9 @@
 import { useState } from 'react';
-import { controlStyle, sectionStyle } from '../../shared/ui/styles';
+import { controlStyle, sectionStyle, stopStyle } from '../../shared/ui/styles';
 import { useBusTest } from '../diagnostics/useBusTest';
 import { bit, bridgeLabels, bridgeState, bridgeStates, fddLines, ledTestLabels, ledTestModes, lineAsserted, type BridgeState } from './service.types';
 
 const switchLines = fddLines.filter((line) => line !== 'DIR');
-// The chosen LED test reads as a pushed-in button, in the Web 1.0 style.
-const pressedStyle = `${controlStyle} aria-pressed:[border-style:inset] aria-pressed:font-bold`;
 import { useServiceMode } from './useServiceMode';
 
 // Manual bring-up controls (docs/FIRMWARE.md#service-mode). Controls appear only
@@ -24,7 +22,7 @@ export function ServiceSection({ busy, fddCount }: { busy: boolean; fddCount: nu
 
   return (
     <section className={sectionStyle}>
-      <h2 className="text-[20px]">Tryb serwisowy</h2>
+      <h2>Tryb serwisowy</h2>
       <p>Ręczne sterowanie liniami stacji i cewkami do uruchamiania płytek, bez sprawdzania TRACK0, na własną odpowiedzialność.
         Kończy się po wyłączeniu ATX lub utracie PWR_OK, rozłączeniu BLE i restarcie ESP32. Wyklucza Laboratorium.</p>
       <button className={controlStyle} role="switch" aria-label="Tryb serwisowy" aria-checked={service.active === true}
@@ -37,9 +35,9 @@ export function ServiceSection({ busy, fddCount }: { busy: boolean; fddCount: nu
 
       {service.active && (
         <>
-          <button className={controlStyle} onClick={service.stop}>Zwolnij wszystkie wyjścia</button>
+          <button className={stopStyle} onClick={service.stop}>Zwolnij wszystkie wyjścia</button>
 
-          <h3 className="text-[18px] mt-[16px]">Stacje FDD</h3>
+          <h3>Stacje FDD</h3>
           <p>Zaznaczona linia jest aktywna (stan niski). Stacja reaguje tylko na swój wiersz: DS1 zapala jej diodę.
             Do tyłu jedzie w stronę ścieżki 0. Wejścia odświeżają się co 0,5 s.</p>
           <label>Kroki <input className={controlStyle + ' w-[90px]'} aria-label="Liczba kroków" type="number" min="1" max="200"
@@ -68,7 +66,7 @@ export function ServiceSection({ busy, fddCount }: { busy: boolean; fddCount: nu
             ))}</tbody>
           </table>
 
-          <h3 className="text-[18px] mt-[16px]">Aktuatory (DRV8833)</h3>
+          <h3>Aktuatory (DRV8833)</h3>
           <p>Przód i Tył wracają na Luz po 2 s. Błąd ULT usypia slot. Test diod blokuje sloty.</p>
           <table className="w-full text-left">
             <thead><tr><th>Slot</th><th>EEP</th><th>Mostek A</th><th>Mostek B</th><th>ULT</th></tr></thead>
@@ -98,7 +96,7 @@ export function ServiceSection({ busy, fddCount }: { busy: boolean; fddCount: nu
             ))}</tbody>
           </table>
 
-          <h3 className="text-[18px] mt-[16px]">Test magistrali</h3>
+          <h3>Test magistrali</h3>
           <p>BUS TEST przesuwa wzór przez rejestry modułów: diody D1–D3 migają na zmianę. Wyjście z trybu kończy test.</p>
           <button className={controlStyle} role="switch" aria-label="Test magistrali" aria-checked={busTest.active === true}
             disabled={busTest.active === null || busTest.pending}
@@ -107,15 +105,15 @@ export function ServiceSection({ busy, fddCount }: { busy: boolean; fddCount: nu
           </button>
           {busTest.error && <p role="alert">{busTest.error}</p>}
 
-          <h3 className="text-[18px] mt-[16px]">Test diod</h3>
+          <h3>Test diod</h3>
           <p>Płytki LED za ostatnim modułem aktuatorów. Po kolei: HDD1–HDD8, potem LSM1–LSM4, co 0,25 s.
             Wszystkie: każda dioda świeci. Miganie: wszystkie naraz, 1 s świecą, 1 s nie.
             Wszystkie sloty są wtedy uśpione. Nie działa razem z testem magistrali.</p>
           <div role="group" aria-label="Test diod" className="flex flex-wrap gap-[8px]">
-            <button className={pressedStyle} aria-pressed={!snapshot?.led_test} disabled={!snapshot}
+            <button className={controlStyle} aria-pressed={!snapshot?.led_test} disabled={!snapshot}
               onClick={() => service.setLedTest(false)}>Wyłączony</button>
             {ledTestModes.map((mode, index) => (
-              <button key={mode} className={pressedStyle} aria-pressed={snapshot?.led_test === true && snapshot.led_mode === index + 1}
+              <button key={mode} className={controlStyle} aria-pressed={snapshot?.led_test === true && snapshot.led_mode === index + 1}
                 disabled={!snapshot} onClick={() => service.setLedTest(true, mode)}>{ledTestLabels[mode]}</button>
             ))}
           </div>

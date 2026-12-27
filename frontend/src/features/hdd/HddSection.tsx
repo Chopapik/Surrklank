@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { controlStyle, sectionStyle } from '../../shared/ui/styles';
+import { compactStyle, controlStyle, primaryStyle, sectionStyle, stopStyle } from '../../shared/ui/styles';
 import { useConnectionStore } from '../connection/connection.store';
 import { hitHdd, setHddDirection, startHddBeat, stopHdd } from './hdd.api';
 import { useHddStore } from './hdd.store';
@@ -34,8 +34,8 @@ export function HddSection({ busy }: { busy: boolean }) {
   const beat = describeBeat(snapshot);
 
   return (
-    <section id="hdd" className={sectionStyle}>
-      <h2 className="text-[20px]">HDD</h2>
+    <section id="hdd" className={sectionStyle + ' hdd'}>
+      <h2>HDD</h2>
       <p>Cewki głowic dysków, HDD 1–8 = moduły aktuatorów 1 i 2, gniazda M1–M2. Cewka wypycha ramię, gumka ściąga je
         do parkowania, a ramię stuka: HDD gra tylko perkusję.</p>
       {!live && <p>Połącz firmware obsługujące HDD.</p>}
@@ -59,9 +59,9 @@ export function HddSection({ busy }: { busy: boolean }) {
             </select></td>
             <td>{describeDrive(snapshot, drive)}</td>
             <td>
-              <button className={controlStyle} disabled={!startable || !validPush}
+              <button className={compactStyle} disabled={!startable || !validPush}
                 onClick={() => command.mutate(() => hitHdd([drive], pushMs))}>Uderz HDD {drive}</button>
-              <button className={controlStyle} disabled={!live || busy}
+              <button className={compactStyle + ' stop'} disabled={!live || busy}
                 onClick={() => command.mutate(() => stopHdd(drive))}>Stop HDD {drive}</button>
             </td>
           </tr>
@@ -70,11 +70,11 @@ export function HddSection({ busy }: { busy: boolean }) {
       <p>Siła to czas wypychania ramienia, 1–2000 ms: dłużej = dalej i głośniej. Długie wypychanie grzeje cewkę; po nim cewka odpoczywa tyle samo czasu.</p>
       <p>Jeśli przy uderzeniu ramię dociska się do parkowania, zamiast odskoczyć, zmień kierunek cewki. Kierunek jest
         zapisywany w ESP32 i niedostępny, gdy cokolwiek gra.</p>
-      <button className={controlStyle} disabled={!live || busy} onClick={() => command.mutate(() => stopHdd())}>
+      <button className={stopStyle} disabled={!live || busy} onClick={() => command.mutate(() => stopHdd())}>
         Stop wszystkie HDD
       </button>
 
-      <h3 id="rytm" className="text-[18px]">Rytm HDD</h3>
+      <h3 id="rytm">Rytm HDD</h3>
       <p>Takt ma 16 kroków (szesnastki). Rytm odmierza ESP32, nie przeglądarka.</p>
       <p>Gotowy rytm:{' '}{beatPresets.map((preset) => (
         <button key={preset.name} className={controlStyle} onClick={() => {
@@ -102,7 +102,7 @@ export function HddSection({ busy }: { busy: boolean }) {
         max={hddLimits.bars}
         value={bars} onChange={(event) => setBars(Number(event.target.value))} /></label>
       <div>
-        <button className={controlStyle} disabled={!startable || !validBeat}
+        <button className={primaryStyle} disabled={!startable || !validBeat}
           onClick={() => command.mutate(() => startHddBeat({ bpm, bars, pattern, pushMs }))}>Uruchom rytm HDD</button>
         <button className={controlStyle} onClick={() => setPattern(emptyPattern())}>Wyczyść rytm</button>
       </div>
