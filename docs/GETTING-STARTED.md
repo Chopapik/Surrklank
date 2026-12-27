@@ -40,7 +40,9 @@ no heartbeat. Browser connection and firmware status arrive over `/ws`.
 The ATX switch requests an explicit ON or OFF state. GPIO19 drives the transistor
 and the physical GPIO13 button can also change the request. The displayed state
 comes from the ESP32's driven output, not from browser storage or a measured
-power rail. An unknown state disables the switch. See [wiring](WIRING.md).
+power rail. An unknown state disables the switch. It is also locked, with the
+reason beside it, while a song (also a paused one), FDD, LSM or HDD plays,
+because the ESP32 refuses ATX OFF then. See [wiring](WIRING.md).
 ATX ON needs the remote panel connected when the ESP32 starts; otherwise the
 app shows that the panel is not connected or not responding. The panel's STOP
 button stops every drive even without the app.

@@ -11,7 +11,7 @@ import { NoteMap, rowColors } from './NoteMap';
 import { PartPicker } from './PartPicker';
 import { playPreview, previewPosition, seekPreview, stopPreview, type PreviewNote } from './preview';
 import {
-  arrangerLabel, describeFault, drumPartNames, exportMapping, formatTime, importMapping, isLaboratoryPlaying, manualEdits, maxParts, noteName,
+  arrangerLabel, describeFault, drumPartNames, exportMapping, formatTime, importMapping, isLaboratoryPlaying, isSongHolding, manualEdits, maxParts, noteName,
   omissionLabels, partName, planPreview, planRows, playerStateLabels, ruleLabels, songPreview, songRows, trackPreview,
   trackRows, trimDevices, type NoteRow, type PlayerPreview, type PlayerSong, type TrackDevices,
 } from './player.types';
@@ -131,8 +131,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   );
   const live = socketState === 'ready' && connection?.connected === true && device !== null;
   const state = device?.state ?? 'empty';
-  // The song holds the instruments from PLAY until it is over and its drives are parked.
-  const holding = state === 'preparing' || state === 'playing' || state === 'paused';
+  const holding = isSongHolding(device);
   const uploaded = device?.uploaded ?? null;
   const stale = song !== null && uploaded !== null && uploaded.revision !== song.revision;
   const can = (allowed: boolean) => !live || busy || command.isPending || !allowed;
@@ -147,12 +146,22 @@ export function PlayerSection({ busy }: { busy: boolean }) {
     URL.revokeObjectURL(url);
   };
 
+  // Both ways of dropping the manual mapping ask first, because the saved file cannot be restored.
+  const mayDropMapping = (current: PlayerSong, question: string) =>
+    (current.mapping_file === null && !changed) || window.confirm(question);
+
   // The imported file replaces the whole manual mapping and is saved like "Zastosuj przypisanie".
   const upload = async (file: File, current: PlayerSong) => {
     setImported(null);
     setImportError(null);
     try {
       const { overrides, ignored, otherSong } = importMapping(await file.text(), current);
+      // Sending no tracks would delete the saved mapping instead of importing anything.
+      if (overrides.length === 0) {
+        setImportError(`Żadna ścieżka z ${file.name} nie pasuje do tego pliku MIDI. Przypisanie zostało bez zmian.`);
+        return;
+      }
+      if (!mayDropMapping(current, `Zastąpić ręczne przypisanie utworu ${current.name} plikiem ${file.name}? Tego nie można cofnąć.`)) return;
       remap.mutate(overrides);
       setImported(`Wczytano ${overrides.length} ścieżek z ${file.name}`
         + (ignored > 0 ? `; pominięto ${ignored}, które nie pasują do tego pliku MIDI` : '')
@@ -260,11 +269,15 @@ export function PlayerSection({ busy }: { busy: boolean }) {
             onClick={() => remap.mutate(frozen(song))}>
             Zastosuj przypisanie
           </button>
+          <button className={controlStyle} disabled={remap.isPending || !changed}
+            onClick={() => setEdits(manualEdits(song))}>Cofnij zmiany</button>
           <button className={controlStyle} disabled={remap.isPending}
             onClick={() => setEdits(Object.fromEntries(song.tracks.filter((track) => track.note_count > 0)
               .map((track) => [track.index, []])))}>Wyczyść wszystkie</button>{' '}
           <button className={controlStyle} disabled={remap.isPending}
-            onClick={() => { setEdits({}); remap.mutate([]); }}>Przywróć automatyczne</button>{' '}
+            onClick={() => {
+              if (mayDropMapping(song, `Usunąć ręczne przypisanie utworu ${song.name} i wrócić do automatycznego? Tego nie można cofnąć.`)) remap.mutate([]);
+            }}>Przywróć automatyczne</button>{' '}
           <button className={controlStyle} disabled={Object.keys(manualEdits(song)).length === 0}
             onClick={() => download(song)}>Eksportuj JSON</button>{' '}
           <label>Importuj JSON <input className={controlStyle} aria-label="Importuj JSON" type="file"
@@ -302,11 +315,12 @@ export function PlayerSection({ busy }: { busy: boolean }) {
         <p>Przy zaokrągleniu do milisekund pominięto {uploaded.dropped} nut (zbyt krótkie albo nakładające się),
           skrócono do 60 s: {uploaded.clipped}.</p>
       )}
-      {stale && <p>Tabela różni się od utworu na ESP32; wyślij go ponownie.</p>}
+      {live && changed && <p>Masz niezastosowane zmiany w tabeli. Zanim wyślesz utwór, kliknij „Zastosuj przypisanie” albo „Cofnij zmiany”.</p>}
+      {stale && !changed && <p>Tabela różni się od utworu na ESP32; wyślij go ponownie.</p>}
       {live && laboratoryPlaying && !holding && (
         <p>Laboratorium gra: zatrzymaj FDD, LSM i HDD przed wysłaniem utworu, bo zapis do pamięci ESP32 przerywa granie.</p>
       )}
-      <button className={controlStyle} disabled={can(song !== null && !holding && !laboratoryPlaying)} onClick={() => run('upload')}>
+      <button className={controlStyle} disabled={can(song !== null && !changed && !remap.isPending && !holding && !laboratoryPlaying)} onClick={() => run('upload')}>
         Wyślij do ESP32
       </button>{' '}
       <button className={controlStyle}

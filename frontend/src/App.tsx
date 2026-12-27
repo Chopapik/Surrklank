@@ -16,7 +16,7 @@ import { firmwareStageLabel, lastFirmwareAt } from './features/firmware/firmware
 export function App() {
   const laboratory = useLaboratory();
   const drives = useDrives();
-  const { sendAction, atx, connectionState, firmwareState, busy, busyReason, pingText } = useDeviceControls();
+  const { sendAction, atx, connectionState, firmwareState, busy, atxLocked, busyReason, pingText } = useDeviceControls();
   const { connection, ready, connected, statusLabel, socketLabel } = connectionState;
   const { firmware, ports, selectedPort, setSelectedPort, requestUpload, error, uploadPending } = firmwareState;
 
@@ -51,12 +51,13 @@ export function App() {
         <h2 className="text-[20px]">Zasilanie ATX</h2>
         <button className={controlStyle} role="switch" aria-label="Zasilanie ATX"
           aria-checked={atx.on === true} aria-describedby={busyReason ? 'device-busy-reason' : undefined}
-          disabled={atx.on === null || busy || atx.pending}
+          disabled={atx.on === null || atxLocked || atx.pending}
           onClick={() => atx.setState(atx.on ? 'off' : 'on')}>
           {atx.on === null ? 'Stan nieznany' : atx.on ? 'ATX włączony' : 'ATX wyłączony'}
         </button>
-        {busyReason && <p id="device-busy-reason" role="status">{busyReason}</p>}
-        <small>Stan wyjścia ESP32 sterującego tranzystorem, bez pomiaru napięcia.</small>
+        {/* The reason replaces the note, because a new line would move the buttons below on every HDD hit. */}
+        {busyReason ? <small id="device-busy-reason" role="status">{busyReason}</small>
+          : <small>Stan wyjścia ESP32 sterującego tranzystorem, bez pomiaru napięcia.</small>}
         {atx.error && <p role="alert">{atx.error}</p>}
         {atx.on === true && connection?.pwr_ok === false && (
           <p role="alert">Brak zasilania głównego (PWR_OK LOW). Moduły są odłączone, a granie przerwane; uruchom je ponownie po powrocie zasilania.</p>

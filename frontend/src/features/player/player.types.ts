@@ -130,6 +130,10 @@ export const playerStateLabels: Record<PlayerDevice['state'], string> = {
   error: 'błąd (zatrzymany)',
 };
 
+// The song holds the instruments and the ATX lock from PLAY until it is over and its drives are parked.
+export const isSongHolding = (device: PlayerDevice | null) =>
+  device !== null && ['preparing', 'playing', 'paused'].includes(device.state);
+
 // The firmware refuses an upload while any Laboratory instrument is active, because writing
 // the song to flash stalls motion; the UI blocks the button with the same rule.
 export const isLaboratoryPlaying = (fdd: LaboratoryMessage, lsm: LsmSnapshot | null, hdd: HddSnapshot | null) =>

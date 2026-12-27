@@ -77,6 +77,26 @@ async function establishConnection(socket: FakeWebSocket) {
   await waitFor(() => expect((screen.getByRole('button', { name: 'Ping' }) as HTMLButtonElement).disabled).toBe(false));
 }
 
+// A connected page with a one-track song loaded; mappingFile is its saved manual mapping, if any.
+async function loadDemoSong(mappingFile: string | null) {
+  const song = {
+    name: 'demo', revision: 1, length_s: 75, arranger: { variant: 'A', version: 3 },
+    tracks: [{ index: 0, name: 'Bass', channel: 1, program: 33, drums: false, note_count: 40, lowest_key: 28,
+      highest_key: 52, devices: [['FDD 1']], voice: 'tone', rule: mappingFile ? 'manual' : 'busiest' }],
+    summary: { source_notes: 40, as_written: 40, shifted: 0, shortened: 0, omitted: {} },
+    ranges_hz: { FDD: '50-200' }, mapping_file: mappingFile,
+  };
+  const fetchMock = vi.mocked(fetch);
+  fetchMock.mockImplementation(async (url) => new Response(
+    JSON.stringify(String(url).startsWith('/api/player/') ? song : []), { status: 200 }));
+  const { socket } = renderApp();
+  await establishConnection(socket);
+  fireEvent.change(screen.getByLabelText('Plik MIDI'), { target: { files: [new File([new Uint8Array([0x4d])], 'demo.mid')] } });
+  await waitFor(() => expect(screen.getByText(/demo · 1:15/)).toBeTruthy());
+  const mappingCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/api/player/mapping').map(([, init]) => init?.body);
+  return { socket, mappingCalls };
+}
+
 describe('Surrklank interface', () => {
   beforeEach(() => {
     FakeWebSocket.instances = [];
@@ -175,6 +195,30 @@ describe('Surrklank interface', () => {
     act(() => socket.close());
     expect(useLaboratoryStore.getState().snapshot.devices[0]).toMatchObject({ state: 'unknown', track0: null, position_estimate: null });
     expect((screen.getByRole('button', { name: 'Stop wszystkie FDD' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('locks ATX with a reason while a song, LSM or HDD holds the instruments', async () => {
+    const { socket } = renderApp();
+    await establishConnection(socket);
+    const on = { ...connected, atx_on: true };
+    const toggle = screen.getByRole('switch', { name: 'Zasilanie ATX' }) as HTMLButtonElement;
+    const player = (state: PlayerDevice['state']): PlayerDevice => ({ state, position_ms: 0, length_ms: 75000, count: 40,
+      started: 0, refused: 0, fault: null, fault_device: null, fault_error: null, uploaded: null });
+    const motor = { state: 'playing', error: '', frequency_hz: 220, duration_ms: 2000, elapsed_ms: 100, steps: 0 };
+    const hdd = { state: ['hit'], push_ms: [10], reversed: 0, beat: { active: false, bpm: 120, bars: 4, step: 0 } };
+    for (const state of ['preparing', 'playing', 'paused'] as const) {
+      act(() => socket.receive(on, idleFirmware, null, null, null, player(state)));
+      expect(toggle.disabled).toBe(true);
+      expect(screen.getByRole('status').textContent).toMatch(/Kliknij Stop w odtwarzaczu/);
+    }
+    act(() => socket.receive(on, idleFirmware, null, { lsm: [motor], drive: null }, null, player('loaded')));
+    expect(toggle.disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toMatch(/LSM lub HDD gra/);
+    act(() => socket.receive(on, idleFirmware, null, null, hdd));
+    expect(toggle.disabled).toBe(true);
+    act(() => socket.receive(on, idleFirmware, null, null, null, player('done')));
+    expect(toggle.disabled).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('shows a Laboratory message error and does not retry the start', async () => {
@@ -530,6 +574,42 @@ describe('Surrklank interface', () => {
     expect(screen.getByText(/Utwór przerwany\. Bazowanie FDD 5 przed utworem nie powiodło się: nie wykryto czujnika TRACK0/)
       .getAttribute('role')).toBe('alert');
     expect(button('Graj').disabled).toBe(false); // the firmware starts again from error, without a new upload
+  });
+
+  it('blocks the upload until table changes are applied or undone', async () => {
+    const { socket } = await loadDemoSong(null);
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    act(() => socket.receive(connected, idleFirmware, null, null, null, { state: 'empty', position_ms: 0, length_ms: 0,
+      count: 0, started: 0, refused: 0, fault: null, fault_device: null, fault_error: null, uploaded: null }));
+    expect(button('Wyślij do ESP32').disabled).toBe(false);
+    expect(button('Cofnij zmiany').disabled).toBe(true);
+    fireEvent.click(button('Wyczyść wszystkie'));
+    expect(button('Wyślij do ESP32').disabled).toBe(true);
+    expect(screen.getByText(/Masz niezastosowane zmiany/)).toBeTruthy();
+    fireEvent.click(button('Cofnij zmiany'));
+    expect(button('Nuta 1 Bass').textContent).toBe('FDD 1 ▾');
+    expect(button('Wyślij do ESP32').disabled).toBe(false);
+    expect(screen.queryByText(/Masz niezastosowane zmiany/)).toBeNull();
+  });
+
+  it('asks before deleting or replacing a saved mapping', async () => {
+    const { mappingCalls } = await loadDemoSong('data/player-mappings/demo.json');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const importTracks = (tracks: unknown[]) => fireEvent.change(screen.getByLabelText('Importuj JSON'),
+      { target: { files: [new File([JSON.stringify({ song: 'demo', tracks })], 'other.json')] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Przywróć automatyczne' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    importTracks([{ track: 0, name: 'Bass', devices: ['FDD 4'] }]);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    // No matching track: nothing is sent, because an empty mapping deletes the saved file.
+    importTracks([{ track: 7, name: 'Lead', devices: ['FDD 5'] }]);
+    await waitFor(() => expect(screen.getByText(/Żadna ścieżka z other.json nie pasuje/)).toBeTruthy());
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(mappingCalls()).toEqual([]);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Przywróć automatyczne' }));
+    await waitFor(() => expect(mappingCalls()).toEqual([JSON.stringify({ overrides: [] })]));
   });
 
   it('does not lock controls during short background reservations', async () => {

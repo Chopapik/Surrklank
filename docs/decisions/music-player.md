@@ -215,6 +215,12 @@ Round 4, agreed 2026-12-20.
   the change would otherwise go back to the busiest automatic track, so a broken
   drive could not be kept out. Picking a device of another track takes it from
   that track; a track left without devices is skipped.
+- The page blocks the upload while the table has unapplied changes, because the
+  backend sends the last applied plan and the user would hear a mapping other
+  than the one shown; "Cofnij zmiany" returns to it without saving.
+- "Przywróć automatyczne" and "Importuj JSON" ask first when a manual mapping
+  would be lost, because the saved file cannot be restored. An import with no
+  matching track is refused, because an empty mapping deletes the file.
 - Per-note table (2026-12-20): every track row has one cell per part
   ("Nuta 1 (najwyższa)", "Nuta 2", ... up to the track's largest chord, at most
   8; drums "Stopa", "Werbel", "Talerze") instead of a "+" button, because the
