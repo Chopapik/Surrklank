@@ -5,7 +5,7 @@ import { useConnectionStore } from '../connection/connection.store';
 import { useHddStore } from '../hdd/hdd.store';
 import { useLaboratoryStore } from '../laboratory/laboratory.store';
 import { useLsmStore } from '../lsm/lsm.store';
-import { loadPreview, loadSong, playerCommand, remapSong, type PlayerCommand } from './player.api';
+import { currentSong, loadPreview, loadSong, playerCommand, remapSong, type PlayerCommand } from './player.api';
 import { usePlayerStore } from './player.store';
 import { NoteMap, rowColors } from './NoteMap';
 import { PartPicker } from './PartPicker';
@@ -51,9 +51,20 @@ export function PlayerSection({ busy }: { busy: boolean }) {
   };
   const [imported, setImported] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  // The backend keeps the song when the page is refreshed; a file chosen meanwhile wins.
+  const fileChosen = useRef(false);
+  const { mutate: restoreSong, error: restoreError } = useMutation({
+    mutationFn: currentSong,
+    retry: false,
+    onSuccess: (held) => {
+      if (held !== null && !fileChosen.current) { setSong(held); setEdits(manualEdits(held)); }
+    },
+  });
+  useEffect(() => restoreSong(), [restoreSong]);
   const load = useMutation({
     mutationFn: loadSong,
     retry: false,
+    onMutate: () => { fileChosen.current = true; },
     // A mapping saved for this file comes back as manual tracks; keep them as edits so the
     // next change sends them again instead of dropping them.
     onSuccess: (loaded) => {
@@ -64,6 +75,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
       setSong(loaded); setEdits(manualEdits(loaded)); setImported(null); setImportError(null);
     },
   });
+  const loadError = load.isIdle ? restoreError : load.error;
   const remap = useMutation({
     mutationFn: remapSong,
     retry: false,
@@ -181,7 +193,7 @@ export function PlayerSection({ busy }: { busy: boolean }) {
           onChange={(event) => { const file = event.target.files?.[0]; if (file) load.mutate(file); }} /></label>
         {song && <p>{song.name} · {formatTime(song.length_s)} · ścieżki z nutami: {song.tracks.filter((track) => track.note_count > 0).length}
           {' · '}{song.mapping_file ? 'przypisanie ręczne' : 'przypisanie automatyczne'}</p>}
-        {load.error && <p role="alert">{load.error.message}</p>}
+        {loadError && <p role="alert">{loadError.message}</p>}
       </section>
 
       <section className={sectionStyle}>

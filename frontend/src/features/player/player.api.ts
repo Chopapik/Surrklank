@@ -15,6 +15,13 @@ export async function loadSong(file: File): Promise<PlayerSong> {
   return parse(playerSongSchema, await readResponse(response, 'Nie udało się wczytać pliku MIDI. Wybierz plik .mid do 1 MB.'));
 }
 
+// The song the backend still holds, or null (404) when no file was loaded since it started.
+export async function currentSong(): Promise<PlayerSong | null> {
+  const request = fetch('/api/player/song')
+    .then((response) => (response.status === 404 ? new Response('null') : response));
+  return parse(playerSongSchema.nullable(), await readResponse(request, 'Nie udało się przywrócić utworu. Wczytaj plik MIDI ponownie.'));
+}
+
 // Overrides: tracks mapped by hand, devices positional per part (null leaves a part out);
 // an empty device list skips the track.
 export async function remapSong(overrides: { track: number; devices: TrackDevices }[]): Promise<PlayerSong> {

@@ -100,6 +100,16 @@ async function loadDemoSong(mappingFile: string | null) {
   return { socket, mappingCalls };
 }
 
+const noSong = () => new Response(JSON.stringify({ message: 'Najpierw wczytaj plik MIDI.' }), { status: 404 });
+
+// Answers the port list and the upload; returns the firmware requests only, because the page also asks for the held song.
+function mockFirmware(ports: unknown[], upload: Response) {
+  const fetchMock = vi.mocked(fetch);
+  fetchMock.mockImplementation(async (url) => (url === '/api/player/song' ? noSong()
+    : url === '/api/firmware/usb' ? upload : new Response(JSON.stringify(ports), { status: 200 })));
+  return () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/firmware/'));
+}
+
 describe('Surrklank interface', () => {
   beforeEach(() => {
     FakeWebSocket.instances = [];
@@ -110,7 +120,7 @@ describe('Surrklank interface', () => {
     usePlayerStore.setState({ device: null });
     useLaboratoryStore.setState({ snapshot: { type: 'laboratory', available: false, supported: false, devices: [] } });
     vi.stubGlobal('WebSocket', FakeWebSocket);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([]), { status: 200 })));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/player/song' ? noSong() : new Response(JSON.stringify([]), { status: 200 }))));
   });
 
   afterEach(() => {
@@ -580,6 +590,37 @@ describe('Surrklank interface', () => {
     expect(button('Graj').disabled).toBe(false); // the firmware starts again from error, without a new upload
   });
 
+  it('shows the song the backend still holds after a page refresh', async () => {
+    const first = await loadDemoSong('data/player-mappings/demo.json');
+    expect(first.mappingCalls()).toEqual([]);
+    cleanup();
+    renderApp(); // a new page, no file chosen
+    await waitFor(() => expect(screen.getByText(/demo · 1:15.*przypisanie ręczne/)).toBeTruthy());
+    // The saved mapping is not an unapplied change.
+    expect((screen.getByRole('button', { name: 'Zastosuj przypisanie' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps a file chosen before the held song arrives', async () => {
+    const { mappingCalls } = await loadDemoSong(null);
+    expect(mappingCalls()).toEqual([]);
+    cleanup();
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let sendHeld = () => {};
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const response = await answer(url, init);
+      if (url !== '/api/player/song') return response;
+      const song = await response.json() as object;
+      if (init?.method === 'POST') return new Response(JSON.stringify({ ...song, name: 'nowy' }));
+      return new Promise((resolve) => { sendHeld = () => resolve(new Response(JSON.stringify(song))); });
+    });
+    renderApp();
+    fireEvent.change(screen.getByLabelText('Plik MIDI'), { target: { files: [new File(['M'], 'nowy.mid')] } });
+    await screen.findByText(/nowy · 1:15/);
+    await act(async () => { sendHeld(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.getByText(/nowy · 1:15/)).toBeTruthy();
+    expect(screen.queryByText(/demo · 1:15/)).toBeNull();
+  });
+
   it('shows one view at a time and keeps its state when the view changes', async () => {
     renderApp();
     const visible = (role: string, name: string) => screen.queryByRole(role, { name, hidden: false });
@@ -665,12 +706,10 @@ describe('Surrklank interface', () => {
   });
 
   it('uses the selected CP2102 port and asks for confirmation before USB upload', async () => {
-    const fetchMock = vi.mocked(fetch);
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([
+    const requests = mockFirmware([
       { port: '/dev/cu.usbserial-1', name: 'CP2102' },
       { port: '/dev/cu.usbserial-2', name: 'CP2102' },
-    ]), { status: 200 }));
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(idleFirmware), { status: 202 }));
+    ], new Response(JSON.stringify(idleFirmware), { status: 202 }));
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { socket } = renderApp();
     await establishConnection(socket);
@@ -678,8 +717,8 @@ describe('Surrklank interface', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Port USB' }), { target: { value: '/dev/cu.usbserial-2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }));
     expect(confirm).toHaveBeenCalledOnce();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    const [url, options] = fetchMock.mock.calls[1] as [string, RequestInit];
+    await waitFor(() => expect(requests()).toHaveLength(2));
+    const [url, options] = requests()[1] as [string, RequestInit];
     expect(url).toBe('/api/firmware/usb');
     expect(JSON.parse(options.body as string)).toEqual({
       isolatedHardwareConfirmed: true, port: '/dev/cu.usbserial-2',
@@ -687,25 +726,23 @@ describe('Surrklank interface', () => {
   });
 
   it('does not send an upload request when isolation confirmation is cancelled', async () => {
-    const fetchMock = vi.mocked(fetch);
+    const requests = mockFirmware([], new Response('{}'));
     vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { socket } = renderApp();
     await establishConnection(socket);
     fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }));
-    expect(fetchMock).toHaveBeenCalledTimes(1); // Port list only.
+    expect(requests()).toHaveLength(1); // Port list only.
   });
 
   it('shows an upload error without retrying the firmware request', async () => {
-    const fetchMock = vi.mocked(fetch);
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }));
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'Device is busy' }), { status: 400 }));
+    const requests = mockFirmware([], new Response(JSON.stringify({ detail: 'Device is busy' }), { status: 400 }));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { socket } = renderApp();
     await establishConnection(socket);
     fireEvent.click(screen.getByRole('button', { name: 'Kompiluj i wgraj przez USB' }));
     await screen.findByText('Device is busy');
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    expect(fetchMock).toHaveBeenCalledTimes(2); // Port list and one upload request.
+    expect(requests()).toHaveLength(2); // Port list and one upload request.
   });
 
   it('keeps the last confirmed state and disables device commands when WebSocket closes', async () => {
